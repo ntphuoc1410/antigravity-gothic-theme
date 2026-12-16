@@ -20,6 +20,7 @@ const MODULE_ORDER = [
     'char_builder.js',
     'fx_ambient.js',
     'companion.js',
+    'frames.js',
     'studio.js',
     'core.js',
 ];
@@ -69,6 +70,24 @@ function resolveAssetValue(value, themesDir) {
         return encodeSvg(assetPath);
     }
     return encodeRaster(assetPath);
+}
+
+function collectFrameAssets(framesDir) {
+    const assets = {};
+    if (!fs.existsSync(framesDir)) return assets;
+    for (const pack of fs.readdirSync(framesDir, { withFileTypes: true })) {
+        if (!pack.isDirectory()) continue;
+        const packDir = path.join(framesDir, pack.name);
+        for (const file of fs.readdirSync(packDir, { withFileTypes: true })) {
+            if (!file.isFile()) continue;
+            const ext = path.extname(file.name).toLowerCase();
+            if (ext !== '.webp' && ext !== '.png' && ext !== '.svg') continue;
+            const stem = path.basename(file.name, ext);
+            const full = path.join(packDir, file.name);
+            assets[`${pack.name}/${stem}`] = ext === '.svg' ? encodeSvg(full) : encodeRaster(full);
+        }
+    }
+    return assets;
 }
 
 /**
@@ -302,10 +321,13 @@ export function buildPayload({ themes, engineDir, out, minify = true }) {
     }
 
     const themesJson = JSON.stringify(resolvedThemes);
+    const frameAssets = collectFrameAssets(path.join(REPO_ROOT, 'assets', 'frames'));
+    const frameAssetsJson = JSON.stringify(frameAssets);
     const compiled = [
         '(() => {',
         `const THEMES = ${themesJson};`,
-        'const AGY = { THEMES, mod: {} };',
+        `const FRAME_ASSETS = ${frameAssetsJson};`,
+        'const AGY = { THEMES, FRAME_ASSETS, mod: {} };',
         ...moduleBodies,
         '})();',
         '',

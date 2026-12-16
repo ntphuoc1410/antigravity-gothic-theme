@@ -2,23 +2,57 @@
   if (typeof AGY !== 'object' || !AGY.mod) return;
 
   const ROOT_ID = 'agy-companion-root';
+  const UNIT_CLASS = 'agy-companion-unit';
   const STYLE_ID = 'agy-companion-style';
   const POS_KEY = 'agy_companion_pos_v2';
+  const FREE_POS_KEY = 'agy_companion_free_pos_v3';
   const SLEEP_MS = 90000;
   const DONE_MS = 2600;
   const POKE_MS = 2800;
   const DEFAULT_SIZE = 68;
+  const MAX_EXTRA_SQUAD = 4;
+  const PATROL_FRAME_MS = 33;
+  const LANE_FRONT_Y = 5;
+  const LANE_BACK_Y = -4;
+  const UNIT_SPEEDS = [42, 36, 48, 39, 45];
+  const ASSET_REV = '9';
+  const TERRAIN_INPUT_STYLES = new Set([
+    'hogwarts_cobble', 'forbidden_forest', 'gothic_graveyard', 'hogwarts_express',
+    'mini_battlefield', 'pixel_meadow', 'xianxia_clouds'
+  ]);
 
-  const ILLUSTRATED_PACKS = new Set(['lumina_chibi', 'kitsune_miko', 'astral_neko']);
+  const ILLUSTRATED_PACKS = new Set([
+    'lumina_chibi', 'kitsune_miko', 'astral_neko',
+    'gothic_tiger', 'gothic_dragon', 'gothic_imp', 'gothic_owl'
+  ]);
   const VALID_PRESETS = new Set([
     'lumina_chibi', 'kitsune_miko', 'astral_neko',
+    'gothic_tiger', 'gothic_dragon', 'gothic_imp', 'gothic_owl',
     'astro_cat', 'cyber_fox', 'cosmic_wisp',
     'builder', 'custom'
   ]);
   const PACK_FALLBACK_SVG = {
     lumina_chibi: 'cosmic_wisp',
     kitsune_miko: 'cyber_fox',
-    astral_neko: 'astro_cat'
+    astral_neko: 'astro_cat',
+    gothic_tiger: 'astro_cat',
+    gothic_dragon: 'cosmic_wisp',
+    gothic_imp: 'cyber_fox',
+    gothic_owl: 'cosmic_wisp'
+  };
+  const NATIVE_FACING = {
+    astral_neko: 'left',
+    astro_cat: 'left',
+    cyber_fox: 'left',
+    cosmic_wisp: 'left',
+    kitsune_miko: 'right',
+    lumina_chibi: 'right',
+    gothic_tiger: 'right',
+    gothic_dragon: 'right',
+    gothic_imp: 'right',
+    gothic_owl: 'right',
+    builder: 'right',
+    custom: 'right'
   };
   const PACK_POSES = ['idle', 'working', 'done', 'sleeping'];
 
@@ -32,16 +66,22 @@
   ];
   const DONE_QUIPS = ['Done!', 'Ready to review!', 'All set!'];
 
-  let enabled = false, mode = 'idle', preset = 'astro_cat', dock = 'composer';
+  let enabled = false, globalMode = 'idle', preset = 'astro_cat', dock = 'composer';
+  let currentInputStyle = 'sleek_glow';
   let size = DEFAULT_SIZE, quipsOn = true, wasWorking = false, previewLock = false, quipIdx = 0;
   let customSlots = { idle: '', working: '', done: '' };
-  let companionChar = null;
+  let companionChar = null, squadList = [];
+  let squadUnits = [];
   let ac = null, ro = null, observedComposer = null, observedShell = null;
-  let sleepTimer = 0, doneTimer = 0, bubbleTimer = 0, previewTimer = 0, posRaf = 0;
-  let lastPosKey = '', dragState = null, cornerPos = null, justDragged = false;
+  let sleepTimer = 0, doneTimer = 0, previewTimer = 0, posRaf = 0, patrolRaf = 0, patrolLastTs = 0;
+  let dragState = null, cornerPos = null;
+  let freePositions = null;
   const preloadedPacks = new Set();
 
   const clamp = (v, min, max) => (v < min ? min : v > max ? max : v);
+  const prefersReducedMotion = () => {
+    try { return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; }
+  };
 
   function tr(key, fallback) {
     if (typeof AGY.t === 'function') {
@@ -51,8 +91,8 @@
     return fallback;
   }
 
-  function getLocalizedQuips() {
-    if (preset === 'builder' && companionChar && AGY.mod.charBuilder && typeof AGY.mod.charBuilder.parseCustomQuips === 'function') {
+  function getLocalizedQuips(unitPreset) {
+    if (unitPreset === 'builder' && companionChar && AGY.mod.charBuilder && typeof AGY.mod.charBuilder.parseCustomQuips === 'function') {
       const custom = AGY.mod.charBuilder.parseCustomQuips(companionChar.customQuips);
       if (custom.length > 0) return custom;
     }
@@ -71,23 +111,6 @@
     return DONE_QUIPS;
   }
 
-  function refreshLocalizedAttrs(root) {
-    if (!root) return;
-    const ariaLabel = tr('comp.ariaLabel', 'Agent companion');
-    const hideLabel = tr('comp.hide', 'Hide companion');
-    const stage = root.querySelector('.agy-pet-stage');
-    if (stage) {
-      stage.setAttribute('aria-label', ariaLabel);
-      const img = stage.querySelector('img.agy-pet-sprite');
-      if (img) img.alt = ariaLabel;
-    }
-    const closeBtn = root.querySelector('.agy-pet-close');
-    if (closeBtn) {
-      closeBtn.setAttribute('aria-label', hideLabel);
-      closeBtn.title = hideLabel;
-    }
-  }
-
   function loadCornerPos() {
     try {
       const obj = JSON.parse(localStorage.getItem(POS_KEY) || 'null');
@@ -96,8 +119,42 @@
     return null;
   }
 
-  function saveCornerPos(pos) {
-    try { localStorage.setItem(POS_KEY, JSON.stringify({ x: Math.round(pos.x), y: Math.round(pos.y) })); } catch (e) {}
+  function loadFreePositions() {
+    if (freePositions && typeof freePositions === 'object') return freePositions;
+    const out = {};
+    try {
+      const raw = JSON.parse(localStorage.getItem(FREE_POS_KEY) || 'null');
+      if (raw && typeof raw === 'object') {
+        Object.keys(raw).forEach((k) => {
+          const v = raw[k];
+          if (v && Number.isFinite(v.x) && Number.isFinite(v.y)) {
+            out[k] = { x: v.x, y: v.y };
+          }
+        });
+      }
+    } catch (e) {}
+    if (!out['0']) {
+      const legacy = loadCornerPos();
+      if (legacy) out['0'] = { x: legacy.x, y: legacy.y };
+    }
+    freePositions = out;
+    return freePositions;
+  }
+
+  function saveFreePositions() {
+    const map = loadFreePositions();
+    for (let i = 0; i < squadUnits.length; i++) {
+      const u = squadUnits[i];
+      if (u && Number.isFinite(u.anchorX) && Number.isFinite(u.anchorY)) {
+        map[String(i)] = { x: Math.round(u.anchorX), y: Math.round(u.anchorY) };
+      }
+    }
+    freePositions = map;
+    try { localStorage.setItem(FREE_POS_KEY, JSON.stringify(map)); } catch (e) {}
+    if (map['0']) {
+      cornerPos = { x: map['0'].x, y: map['0'].y };
+      try { localStorage.setItem(POS_KEY, JSON.stringify(cornerPos)); } catch (e) {}
+    }
   }
 
   function resolveMediaUrl(val) {
@@ -113,14 +170,20 @@
   function resolveAssetUrl(relPath) {
     const clean = String(relPath || '').trim().replace(/^\/+/, '');
     if (!clean || clean.includes('..') || clean.includes('://')) return '';
+    let url = '';
     if (typeof AGY.resolveAssetUrl === 'function') {
-      const resolved = AGY.resolveAssetUrl(clean);
-      if (resolved) return resolved;
+      url = AGY.resolveAssetUrl(clean) || '';
     }
-    const api = window.__AGY_MEDIA_API__;
-    return (api && api.baseUrl && api.token)
-      ? `${api.baseUrl}/assets/${clean}?t=${encodeURIComponent(api.token)}`
-      : '';
+    if (!url) {
+      const api = window.__AGY_MEDIA_API__;
+      url = (api && api.baseUrl && api.token)
+        ? `${api.baseUrl}/assets/${clean}?t=${encodeURIComponent(api.token)}`
+        : '';
+    }
+    if (url && !url.startsWith('data:') && !/[?&]v=/.test(url)) {
+      url += `${url.includes('?') ? '&' : '?'}v=${ASSET_REV}`;
+    }
+    return url;
   }
 
   function getPoseForMode(m) {
@@ -145,7 +208,6 @@
     }
   }
 
-  /* Shared Anime Chibi Cel-Shaded expression & sparkle layers for built-in 128x128 SVG presets */
   function buildPresetExpressions(opts) {
     const ink = opts.faceInk || '#241934';
     const outline = opts.outline || '#241934';
@@ -158,65 +220,48 @@
       + `<path d="M${lx - 5.6} ${cy + 2.2} A6.2 6.6 0 0 0 ${lx + 5.6} ${cy + 2.2} Q${lx} ${cy + 5.4} ${lx - 5.6} ${cy + 2.2} Z" fill="${iris}" opacity="0.94"/>`
       + `<path d="M${lx - 8.2} ${cy - 3.6} Q${lx} ${cy - 10.6} ${lx + 8.2} ${cy - 3.6}" fill="none" stroke="${lash}" stroke-width="2.9" stroke-linecap="round"/>`
       + `<circle cx="${lx + 2.4}" cy="${cy - 3.2}" r="2.7" fill="#ffffff"/>`
-      + `<circle cx="${lx - 2.6}" cy="${cy + 3.4}" r="1.25" fill="#ffffff" opacity="0.92"/>`
+      + `<circle cx="${lx - 2.3}" cy="${cy + 2.6}" r="1.35" fill="#ffffff" opacity="0.9"/>`
       + `<ellipse cx="${rx}" cy="${cy}" rx="7.2" ry="8.8" fill="${eyeBase}"/>`
       + `<path d="M${rx - 5.6} ${cy + 2.2} A6.2 6.6 0 0 0 ${rx + 5.6} ${cy + 2.2} Q${rx} ${cy + 5.4} ${rx - 5.6} ${cy + 2.2} Z" fill="${iris}" opacity="0.94"/>`
       + `<path d="M${rx - 8.2} ${cy - 3.6} Q${rx} ${cy - 10.6} ${rx + 8.2} ${cy - 3.6}" fill="none" stroke="${lash}" stroke-width="2.9" stroke-linecap="round"/>`
       + `<circle cx="${rx + 2.4}" cy="${cy - 3.2}" r="2.7" fill="#ffffff"/>`
-      + `<circle cx="${rx - 2.6}" cy="${cy + 3.4}" r="1.25" fill="#ffffff" opacity="0.92"/>`;
+      + `<circle cx="${rx - 2.3}" cy="${cy + 2.6}" r="1.35" fill="#ffffff" opacity="0.9"/>`;
 
-    const defMouth = opts.mouth === 'cat'
-      ? `<polygon points="61.6,61.8 66.4,61.8 64,64.4" fill="#fb7185"/>`
-        + `<path d="M55.5 66.2 Q59.7 71.2 64 66.4 Q68.3 71.2 72.5 66.2" fill="none" stroke="${ink}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`
+    const mouthMarkup = opts.mouth === 'cat'
+      ? `<path d="M58 63 Q61 66.5 64 63 Q67 66.5 70 63" fill="none" stroke="${ink}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`
       : opts.mouth === 'fang'
-        ? `<path d="M56.5 66.5 Q64 71.5 71.5 65" fill="none" stroke="${ink}" stroke-width="2.6" stroke-linecap="round"/>`
-          + `<polygon points="68,66.6 70.2,65.5 69.8,69" fill="#ffffff"/>`
-        : `<path d="M56.5 65.8 Q64 71.8 71.5 65.8" fill="none" stroke="${ink}" stroke-width="2.7" stroke-linecap="round"/>`;
+      ? `<path d="M58 63 Q64 68 70 63" fill="none" stroke="${ink}" stroke-width="2.4" stroke-linecap="round"/><polygon points="60.5,64 62,67.2 63.5,64.4" fill="#ffffff"/>`
+      : `<path d="M59 63.5 Q64 67.5 69 63.5" fill="none" stroke="${ink}" stroke-width="2.4" stroke-linecap="round"/>`;
 
-    const defExpr = `<g class="agy-expr-default"><g class="agy-pet-eyes">${eyePair(48, 80, 54.5)}</g>${defMouth}</g>`;
+    const star = (cx, cy, r, col) =>
+      `<path d="M${cx} ${cy - r} L${cx + r * 0.28} ${cy - r * 0.28} L${cx + r} ${cy} L${cx + r * 0.28} ${cy + r * 0.28} L${cx} ${cy + r} L${cx - r * 0.28} ${cy + r * 0.28} L${cx - r} ${cy} L${cx - r * 0.28} ${cy - r * 0.28} Z" fill="${col}"/>`;
 
-    const workExpr = `<g class="agy-expr-working">`
-      + `<path d="M40 43.5 L55.5 46.8" stroke="${ink}" stroke-width="2.8" stroke-linecap="round"/>`
-      + `<path d="M88 43.5 L72.5 46.8" stroke="${ink}" stroke-width="2.8" stroke-linecap="round"/>`
-      + eyePair(48.5, 79.5, 55)
-      + `<path d="M59 67.5 Q64 65.5 69 67.5" fill="none" stroke="${ink}" stroke-width="2.6" stroke-linecap="round"/>`
-      + `<path d="M95 36 C95 36 101 44.5 101 48.2 A6 6 0 0 1 89 48.2 C89 44.5 95 36 95 36 Z" fill="#7dd3fc" stroke="${outline}" stroke-width="2.3" stroke-linejoin="round"/>`
-      + `<circle cx="93.2" cy="46.8" r="1.5" fill="#ffffff"/>`
-      + `</g>`;
-
-    const doneExpr = `<g class="agy-expr-done">`
-      + `<path d="M39.5 56.5 Q48 45 56.5 56.5" fill="none" stroke="${ink}" stroke-width="3.6" stroke-linecap="round"/>`
-      + `<path d="M71.5 56.5 Q80 45 88.5 56.5" fill="none" stroke="${ink}" stroke-width="3.6" stroke-linecap="round"/>`
-      + `<path d="M55.5 64 H72.5 Q72.5 75.5 64 75.5 Q55.5 75.5 55.5 64 Z" fill="#4c1d3d" stroke="${ink}" stroke-width="2.5" stroke-linejoin="round"/>`
-      + `<path d="M58.8 71.8 Q64 67.8 69.2 71.8 Q64 74.8 58.8 71.8 Z" fill="#fb7185"/>`
-      + `</g>`;
-
-    const sleepExpr = `<g class="agy-expr-sleeping">`
-      + `<path d="M40.5 54 Q48 61.2 55.5 54" fill="none" stroke="${ink}" stroke-width="3.2" stroke-linecap="round"/>`
-      + `<path d="M72.5 54 Q80 61.2 87.5 54" fill="none" stroke="${ink}" stroke-width="3.2" stroke-linecap="round"/>`
-      + `<ellipse cx="64" cy="67.5" rx="3.2" ry="2.4" fill="#fb7185" stroke="${ink}" stroke-width="2"/>`
-      + `<g class="agy-pet-sleep-bubble">`
-      + `<circle cx="77" cy="66" r="8" fill="rgba(186,230,253,0.78)" stroke="${outline}" stroke-width="2.4"/>`
-      + `<path d="M73.5 62.5 Q76 60 79.5 61.5" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>`
+    const exprs = ''
+      + `<g class="agy-expr-default"><g class="agy-pet-eyes">${eyePair(48, 80, 54)}</g>${mouthMarkup}</g>`
+      + `<g class="agy-expr-working">`
+      + `<path d="M41 53 Q48 48 55 53" fill="none" stroke="${ink}" stroke-width="2.8" stroke-linecap="round"/>`
+      + `<path d="M73 53 Q80 48 87 53" fill="none" stroke="${ink}" stroke-width="2.8" stroke-linecap="round"/>`
+      + `<circle cx="48" cy="56" r="3" fill="${iris}"/><circle cx="80" cy="56" r="3" fill="${iris}"/>`
+      + `<path d="M60 64 Q64 66 68 64" fill="none" stroke="${ink}" stroke-width="2.3" stroke-linecap="round"/>`
       + `</g>`
+      + `<g class="agy-expr-done">`
+      + `<path d="M40 56 Q48 45 56 56" fill="none" stroke="${ink}" stroke-width="3.2" stroke-linecap="round"/>`
+      + `<path d="M72 56 Q80 45 88 56" fill="none" stroke="${ink}" stroke-width="3.2" stroke-linecap="round"/>`
+      + `<path d="M57 62 Q64 72 71 62 Z" fill="#fb7185" stroke="${ink}" stroke-width="2.1" stroke-linejoin="round"/>`
+      + `</g>`
+      + `<g class="agy-expr-sleeping">`
+      + `<path d="M41 55 Q48 59.5 55 55" fill="none" stroke="${ink}" stroke-width="2.8" stroke-linecap="round"/>`
+      + `<path d="M73 55 Q80 59.5 87 55" fill="none" stroke="${ink}" stroke-width="2.8" stroke-linecap="round"/>`
+      + `<circle cx="64" cy="65" r="2.6" fill="#fb7185" stroke="${ink}" stroke-width="1.8"/>`
+      + `<circle class="agy-pet-sleep-bubble" cx="71" cy="63" r="6" fill="rgba(224,242,254,0.82)" stroke="${outline}" stroke-width="1.9"/>`
+      + `</g>`
+      + `<g class="agy-expr-poke">`
+      + star(48, 54, 7.5, '#fbbf24') + star(80, 54, 7.5, '#fbbf24')
+      + `<ellipse cx="64" cy="65.5" rx="5.2" ry="4.4" fill="#fb7185" stroke="${ink}" stroke-width="2"/>`
       + `</g>`;
 
-    const pokeExpr = `<g class="agy-expr-poke">`
-      + `<path d="M41 48 L54 55 L41 62" fill="none" stroke="${ink}" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>`
-      + `<path d="M87 48 L74 55 L87 62" fill="none" stroke="${ink}" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>`
-      + `<path d="M56 68 Q60 64.5 64 68 Q68 71.5 72 68" fill="none" stroke="${ink}" stroke-width="2.6" stroke-linecap="round"/>`
-      + `<path d="M33 67 L36 62.5 M37.5 67 L40.5 62.5 M42 67 L45 62.5" stroke="#fb7185" stroke-width="2" stroke-linecap="round"/>`
-      + `<path d="M83 67 L86 62.5 M87.5 67 L90.5 62.5 M92 67 L95 62.5" stroke="#fb7185" stroke-width="2" stroke-linecap="round"/>`
-      + `</g>`;
-
-    const sparkles = `<g class="agy-pet-sparkles">`
-      + `<path d="M18 14 L20.4 20.6 L27 23 L20.4 25.4 L18 32 L15.6 25.4 L9 23 L15.6 20.6 Z" fill="#fbbf24" stroke="${outline}" stroke-width="1.8" stroke-linejoin="round"/>`
-      + `<path d="M110 12 L112.2 18.2 L118.4 20.4 L112.2 22.6 L110 28.8 L107.8 22.6 L101.6 20.4 L107.8 18.2 Z" fill="#fbbf24" stroke="${outline}" stroke-width="1.8" stroke-linejoin="round"/>`
-      + `<circle cx="14" cy="40" r="2.8" fill="#fef08a" stroke="${outline}" stroke-width="1.4"/>`
-      + `<circle cx="115" cy="39" r="2.4" fill="var(--agy-pet-secondary)" stroke="${outline}" stroke-width="1.4"/>`
-      + `</g>`;
-
-    return { exprs: defExpr + workExpr + doneExpr + sleepExpr + pokeExpr, sparkles };
+    const sparkles = `<g class="agy-pet-sparkles">${star(22, 30, 6.2, 'var(--agy-pet-primary)')}${star(106, 28, 5.4, 'var(--agy-pet-secondary)')}${star(109, 64, 4.4, '#fde68a')}</g>`;
+    return { exprs, sparkles };
   }
 
   function getSvgMarkup(name) {
@@ -299,7 +344,6 @@
         + sparkles + `</g></svg>`;
     }
 
-    /* Default: astro_cat — Adorable Cel-Shaded Space Explorer Chibi Cat */
     const ink = '#241934';
     const { exprs, sparkles } = buildPresetExpressions({ faceInk: ink, outline: ink, iris: 'var(--agy-pet-secondary)', mouth: 'cat' });
     return `<svg viewBox="0 0 128 128" width="100%" height="100%" aria-hidden="true">`
@@ -356,83 +400,126 @@
     const textColor = t.uiTextColor || t.textColor || '#f1f5f9';
 
     el.textContent = `
-      #${ROOT_ID} { --agy-pet-primary:${primary}; --agy-pet-secondary:${secondary}; --agy-pet-size:${size}px; position:fixed; top:0; left:0; z-index:44; width:var(--agy-pet-size); height:var(--agy-pet-size); user-select:none; touch-action:none; pointer-events:auto; will-change:transform; }
-      #${ROOT_ID} .agy-pet-stage { position:relative; width:100%; height:100%; cursor:pointer; border:0; padding:0; background:transparent; display:block; }
-      #${ROOT_ID} .agy-pet-stage:focus-visible { outline:2px solid var(--agy-pet-primary); outline-offset:2px; border-radius:12px; }
-      #${ROOT_ID} .agy-pet-sprite { width:100%; height:100%; object-fit:contain; display:block; pointer-events:none; transform-origin:50% 92%; will-change:transform; }
-      #${ROOT_ID} .agy-pet-close { position:absolute; top:-6px; right:-6px; width:18px; height:18px; border-radius:999px; border:1px solid ${borderColor}; background:${modalBg}; color:${textColor}; font-size:12px; line-height:1; display:flex; align-items:center; justify-content:center; cursor:pointer; opacity:0; transition:opacity 0.15s ease; z-index:3; }
-      #${ROOT_ID}:hover .agy-pet-close, #${ROOT_ID}:focus-within .agy-pet-close { opacity:0.92; }
-      #${ROOT_ID} .agy-pet-bubble { position:absolute; bottom:calc(100% + 6px); right:0; max-width:210px; padding:6px 10px; border-radius:10px; border:1px solid ${borderColor}; background:${modalBg}; color:${textColor}; font-size:11.5px; line-height:1.3; white-space:nowrap; pointer-events:none; opacity:0; transform:translate3d(0,4px,0); transition:opacity 0.18s ease, transform 0.18s ease; }
-      #${ROOT_ID} .agy-pet-bubble[data-open="1"] { opacity:1; transform:translate3d(0,0,0); }
-      #${ROOT_ID} .agy-pet-zzz { position:absolute; top:-12px; right:4px; font-size:11px; font-weight:700; color:var(--agy-pet-secondary); pointer-events:none; opacity:0; }
-      #${ROOT_ID}[data-mode="sleeping"] .agy-pet-zzz { opacity:0.9; }
+      .${UNIT_CLASS} { --agy-pet-primary:${primary}; --agy-pet-secondary:${secondary}; --agy-pet-size:${size}px; position:fixed; top:0; left:0; z-index:44; width:var(--agy-pet-size); height:var(--agy-pet-size); user-select:none; touch-action:none; pointer-events:auto; will-change:transform; }
+      .${UNIT_CLASS} .agy-pet-stage { position:relative; width:100%; height:100%; cursor:pointer; border:0; padding:0; background:transparent; display:block; transition:transform 0.18s ease; }
+      .${UNIT_CLASS}[data-dock="corner"] .agy-pet-stage { cursor:grab; }
+      .${UNIT_CLASS}[data-dragging="1"] .agy-pet-stage { cursor:grabbing; }
+      .${UNIT_CLASS}[data-dragging="1"] img.agy-pet-sprite { transform:scale(1.06) translate3d(0,-3px,0) !important; animation:none !important; }
+      .${UNIT_CLASS}[data-dragging="1"] .agy-pet-ground-shadow { opacity:0.35; transform:translateX(-50%) scale(0.7); }
+      .${UNIT_CLASS}[data-flip="1"] .agy-pet-stage { transform:scaleX(-1); }
+      .${UNIT_CLASS}[data-flip="0"] .agy-pet-stage { transform:scaleX(1); }
+      .${UNIT_CLASS} .agy-pet-stage:focus-visible { outline:2px solid var(--agy-pet-primary); outline-offset:2px; border-radius:12px; }
+      .${UNIT_CLASS} .agy-pet-ground-shadow { position:absolute; bottom:1px; left:50%; width:56%; height:6px; transform:translateX(-50%); border-radius:50%; background:radial-gradient(ellipse, rgba(0,0,0,0.62) 0%, rgba(0,0,0,0.22) 55%, transparent 78%); pointer-events:none; transition:transform 0.25s ease, opacity 0.25s ease; }
+      .${UNIT_CLASS}[data-mode="idle"][data-walking="1"] .agy-pet-ground-shadow { transform:translateX(-50%) scale(0.92); opacity:0.78; }
+      .${UNIT_CLASS}[data-mode="sleeping"] .agy-pet-ground-shadow { transform:translateX(-50%) scale(1.12, 1.05); opacity:0.82; }
+      .${UNIT_CLASS}[data-mode="poke"] .agy-pet-ground-shadow,
+      .${UNIT_CLASS}[data-mode="done"] .agy-pet-ground-shadow { transform:translateX(-50%) scale(0.76); opacity:0.48; }
+      .${UNIT_CLASS} .agy-pet-sprite { width:100%; height:100%; object-fit:contain; display:block; pointer-events:none; transform-origin:50% 94%; will-change:transform; }
+      .${UNIT_CLASS} .agy-pet-close { position:absolute; top:-6px; right:-6px; width:18px; height:18px; border-radius:999px; border:1px solid ${borderColor}; background:${modalBg}; color:${textColor}; font-size:12px; line-height:1; display:flex; align-items:center; justify-content:center; cursor:pointer; opacity:0; transition:opacity 0.15s ease; z-index:3; }
+      .${UNIT_CLASS}:hover .agy-pet-close, .${UNIT_CLASS}:focus-within .agy-pet-close { opacity:0.92; }
+      .${UNIT_CLASS} .agy-pet-bubble { position:absolute; bottom:calc(100% + 6px); right:0; max-width:210px; padding:6px 10px; border-radius:10px; border:1px solid ${borderColor}; background:${modalBg}; color:${textColor}; font-size:11.5px; line-height:1.3; white-space:nowrap; pointer-events:none; opacity:0; transform:translate3d(0,4px,0); transition:opacity 0.18s ease, transform 0.18s ease; }
+      .${UNIT_CLASS}[data-side="left"] .agy-pet-bubble { left:0; right:auto; }
+      .${UNIT_CLASS} .agy-pet-bubble[data-open="1"] { opacity:1; transform:translate3d(0,0,0); }
+      .${UNIT_CLASS} .agy-pet-zzz { position:absolute; top:-14px; right:2px; display:flex; gap:1px; align-items:flex-end; font-weight:800; color:var(--agy-pet-secondary); text-shadow:0 1px 4px rgba(0,0,0,0.65); pointer-events:none; opacity:0; transition:opacity 0.25s ease; }
+      .${UNIT_CLASS} .agy-pet-zzz span { display:inline-block; line-height:1; }
+      .${UNIT_CLASS} .agy-pet-zzz span:nth-child(1) { font-size:9px; }
+      .${UNIT_CLASS} .agy-pet-zzz span:nth-child(2) { font-size:11px; }
+      .${UNIT_CLASS} .agy-pet-zzz span:nth-child(3) { font-size:13px; }
+      .${UNIT_CLASS}[data-mode="sleeping"] .agy-pet-zzz { opacity:0.95; }
+      .${UNIT_CLASS} .agy-pet-work-fx { position:absolute; top:-14px; left:50%; transform:translateX(-50%); display:flex; gap:3px; font-size:10px; line-height:1; color:var(--agy-pet-primary); text-shadow:0 0 6px var(--agy-pet-primary); pointer-events:none; opacity:0; transition:opacity 0.2s ease; }
+      .${UNIT_CLASS}[data-mode="working"] .agy-pet-work-fx { opacity:1; }
 
-      #${ROOT_ID} .agy-pet-body { transform-box:fill-box; transform-origin:50% 96%; }
-      #${ROOT_ID} .agy-pet-shadow { transform-box:fill-box; transform-origin:center; }
-      #${ROOT_ID} .agy-pet-eyes { transform-box:fill-box; transform-origin:center; }
-      #${ROOT_ID} .agy-pet-ears { transform-box:fill-box; transform-origin:50% 85%; }
-      #${ROOT_ID} .agy-pet-tail { transform-box:fill-box; transform-origin:15% 75%; }
-      #${ROOT_ID} .agy-pet-paws { transform-box:fill-box; transform-origin:50% 25%; }
-      #${ROOT_ID} .agy-pet-paw-l, #${ROOT_ID} .agy-pet-paw-r { transform-box:fill-box; transform-origin:center; }
-      #${ROOT_ID} .agy-pet-acc { transform-box:fill-box; transform-origin:center; }
-      #${ROOT_ID} .agy-pet-ring { transform-box:fill-box; transform-origin:center; }
-      #${ROOT_ID} .agy-pet-sparkles { transform-box:fill-box; transform-origin:center; }
-      #${ROOT_ID} .agy-pet-sleep-bubble { transform-box:fill-box; transform-origin:20% 80%; }
+      .${UNIT_CLASS} .agy-pet-body { transform-box:fill-box; transform-origin:50% 96%; }
+      .${UNIT_CLASS} .agy-pet-shadow { transform-box:fill-box; transform-origin:center; }
+      .${UNIT_CLASS} .agy-pet-eyes { transform-box:fill-box; transform-origin:center; }
+      .${UNIT_CLASS} .agy-pet-ears { transform-box:fill-box; transform-origin:50% 85%; }
+      .${UNIT_CLASS} .agy-pet-tail { transform-box:fill-box; transform-origin:15% 75%; }
+      .${UNIT_CLASS} .agy-pet-paws { transform-box:fill-box; transform-origin:50% 25%; }
+      .${UNIT_CLASS} .agy-pet-paw-l, .${UNIT_CLASS} .agy-pet-paw-r { transform-box:fill-box; transform-origin:center; }
+      .${UNIT_CLASS} .agy-pet-acc { transform-box:fill-box; transform-origin:center; }
+      .${UNIT_CLASS} .agy-pet-ring { transform-box:fill-box; transform-origin:center; }
+      .${UNIT_CLASS} .agy-pet-sparkles { transform-box:fill-box; transform-origin:center; }
+      .${UNIT_CLASS} .agy-pet-sleep-bubble { transform-box:fill-box; transform-origin:20% 80%; }
 
-      #${ROOT_ID} .agy-expr-working,
-      #${ROOT_ID} .agy-expr-done,
-      #${ROOT_ID} .agy-expr-sleeping,
-      #${ROOT_ID} .agy-expr-poke,
-      #${ROOT_ID} .agy-pet-sparkles { opacity:0; pointer-events:none; }
-      #${ROOT_ID}[data-mode="working"] .agy-expr-default,
-      #${ROOT_ID}[data-mode="done"] .agy-expr-default,
-      #${ROOT_ID}[data-mode="sleeping"] .agy-expr-default,
-      #${ROOT_ID}[data-mode="poke"] .agy-expr-default { opacity:0; }
-      #${ROOT_ID}[data-mode="working"] .agy-expr-working,
-      #${ROOT_ID}[data-mode="done"] .agy-expr-done,
-      #${ROOT_ID}[data-mode="sleeping"] .agy-expr-sleeping,
-      #${ROOT_ID}[data-mode="poke"] .agy-expr-poke,
-      #${ROOT_ID}[data-mode="done"] .agy-pet-sparkles { opacity:1; }
+      .${UNIT_CLASS} .agy-expr-working,
+      .${UNIT_CLASS} .agy-expr-done,
+      .${UNIT_CLASS} .agy-expr-sleeping,
+      .${UNIT_CLASS} .agy-expr-poke,
+      .${UNIT_CLASS} .agy-pet-sparkles { opacity:0; pointer-events:none; }
+      .${UNIT_CLASS}[data-mode="working"] .agy-expr-default,
+      .${UNIT_CLASS}[data-mode="done"] .agy-expr-default,
+      .${UNIT_CLASS}[data-mode="sleeping"] .agy-expr-default,
+      .${UNIT_CLASS}[data-mode="poke"] .agy-expr-default { opacity:0; }
+      .${UNIT_CLASS}[data-mode="working"] .agy-expr-working,
+      .${UNIT_CLASS}[data-mode="done"] .agy-expr-done,
+      .${UNIT_CLASS}[data-mode="sleeping"] .agy-expr-sleeping,
+      .${UNIT_CLASS}[data-mode="poke"] .agy-expr-poke,
+      .${UNIT_CLASS}[data-mode="done"] .agy-pet-sparkles { opacity:1; }
 
       @media (prefers-reduced-motion: no-preference) {
-        #${ROOT_ID}[data-mode="idle"] .agy-pet-body,
-        #${ROOT_ID}[data-mode="idle"] img.agy-pet-sprite { animation:agyPetBreathe 3.4s ease-in-out infinite; }
-        #${ROOT_ID}[data-mode="idle"] .agy-pet-eyes { animation:agyPetBlink 4.6s ease-in-out infinite; }
-        #${ROOT_ID}[data-mode="idle"] .agy-pet-ears { animation:agyPetEarTwitch 5.2s ease-in-out infinite; }
-        #${ROOT_ID}[data-mode="idle"] .agy-pet-tail { animation:agyPetTailIdle 3.4s ease-in-out infinite alternate; }
+        .${UNIT_CLASS}[data-mode="idle"][data-walking="1"] .agy-pet-body,
+        .${UNIT_CLASS}[data-mode="idle"][data-walking="1"] img.agy-pet-sprite { animation:agyPetWalkBob 0.56s ease-in-out infinite; }
+        .${UNIT_CLASS}[data-mode="idle"][data-walking="1"] .agy-pet-shadow { animation:agyPetShadowWalk 0.56s ease-in-out infinite; }
+        .${UNIT_CLASS}[data-mode="idle"]:not([data-walking="1"]) .agy-pet-body,
+        .${UNIT_CLASS}[data-mode="idle"]:not([data-walking="1"]) img.agy-pet-sprite { animation:agyPetBreathe 3.4s ease-in-out infinite; }
+        .${UNIT_CLASS}[data-mode="idle"] .agy-pet-eyes { animation:agyPetBlink 4.6s ease-in-out infinite; }
+        .${UNIT_CLASS}[data-mode="idle"] .agy-pet-ears { animation:agyPetEarTwitch 5.2s ease-in-out infinite; }
+        .${UNIT_CLASS}[data-mode="idle"] .agy-pet-tail { animation:agyPetTailIdle 3.4s ease-in-out infinite alternate; }
 
-        #${ROOT_ID}[data-mode="working"] .agy-pet-body,
-        #${ROOT_ID}[data-mode="working"] img.agy-pet-sprite { animation:agyPetWorkSquash 0.92s ease-in-out infinite; }
-        #${ROOT_ID}[data-mode="working"] .agy-pet-paws { animation:agyPetPawsBob 0.46s ease-in-out infinite; }
-        #${ROOT_ID}[data-mode="working"] .agy-pet-paw-l { animation:agyPetPawTapL 0.34s ease-in-out infinite; }
-        #${ROOT_ID}[data-mode="working"] .agy-pet-paw-r { animation:agyPetPawTapR 0.34s ease-in-out infinite; }
-        #${ROOT_ID}[data-mode="working"] .agy-pet-tail { animation:agyPetTailWork 0.42s ease-in-out infinite alternate; }
-        #${ROOT_ID}[data-mode="working"] .agy-pet-ring { animation:agyPetRing 2.2s linear infinite; }
-        #${ROOT_ID}[data-mode="working"] .agy-pet-acc { animation:agyPetAccBob 0.92s ease-in-out infinite; }
+        .${UNIT_CLASS}[data-mode="working"] .agy-pet-body { animation:agyPetWorkSquash 0.92s ease-in-out infinite; }
+        .${UNIT_CLASS}[data-mode="working"] img.agy-pet-sprite { animation:agyPetWorkCast 0.85s ease-in-out infinite; }
+        .${UNIT_CLASS}[data-mode="working"] .agy-pet-work-fx span { animation:agyPetWorkSparkle 1.3s ease-in-out infinite; will-change:transform,opacity; }
+        .${UNIT_CLASS}[data-mode="working"] .agy-pet-work-fx span:nth-child(2) { animation-delay:0.25s; font-size:11px; color:var(--agy-pet-secondary); }
+        .${UNIT_CLASS}[data-mode="working"] .agy-pet-work-fx span:nth-child(3) { animation-delay:0.5s; }
+        .${UNIT_CLASS}[data-mode="working"] .agy-pet-paws { animation:agyPetPawsBob 0.46s ease-in-out infinite; }
+        .${UNIT_CLASS}[data-mode="working"] .agy-pet-paw-l { animation:agyPetPawTapL 0.34s ease-in-out infinite; }
+        .${UNIT_CLASS}[data-mode="working"] .agy-pet-paw-r { animation:agyPetPawTapR 0.34s ease-in-out infinite; }
+        .${UNIT_CLASS}[data-mode="working"] .agy-pet-tail { animation:agyPetTailWork 0.42s ease-in-out infinite alternate; }
+        .${UNIT_CLASS}[data-mode="working"] .agy-pet-ring { animation:agyPetRing 2.2s linear infinite; }
+        .${UNIT_CLASS}[data-mode="working"] .agy-pet-acc { animation:agyPetAccBob 0.92s ease-in-out infinite; }
 
-        #${ROOT_ID}[data-mode="done"] .agy-pet-body,
-        #${ROOT_ID}[data-mode="done"] img.agy-pet-sprite,
-        #${ROOT_ID}[data-mode="poke"] .agy-pet-body,
-        #${ROOT_ID}[data-mode="poke"] img.agy-pet-sprite { animation:agyPetDisneyHop 0.68s cubic-bezier(0.28,0.84,0.42,1) 2; }
-        #${ROOT_ID}[data-mode="done"] .agy-pet-shadow,
-        #${ROOT_ID}[data-mode="poke"] .agy-pet-shadow { animation:agyPetShadowHop 0.68s cubic-bezier(0.28,0.84,0.42,1) 2; }
-        #${ROOT_ID}[data-mode="done"] .agy-pet-paws,
-        #${ROOT_ID}[data-mode="poke"] .agy-pet-paws { animation:agyPetPawsCheer 0.68s ease-out 2; }
-        #${ROOT_ID}[data-mode="done"] .agy-pet-acc,
-        #${ROOT_ID}[data-mode="poke"] .agy-pet-acc { animation:agyPetAccPop 0.68s ease-out 2; }
-        #${ROOT_ID}[data-mode="done"] .agy-pet-sparkles { animation:agyPetSparkleTwinkle 0.85s ease-in-out infinite; }
+        .${UNIT_CLASS}[data-mode="done"] .agy-pet-body,
+        .${UNIT_CLASS}[data-mode="done"] img.agy-pet-sprite,
+        .${UNIT_CLASS}[data-mode="poke"] .agy-pet-body,
+        .${UNIT_CLASS}[data-mode="poke"] img.agy-pet-sprite { animation:agyPetDisneyHop 0.68s cubic-bezier(0.28,0.84,0.42,1) 2; }
+        .${UNIT_CLASS}[data-mode="done"] .agy-pet-shadow,
+        .${UNIT_CLASS}[data-mode="poke"] .agy-pet-shadow { animation:agyPetShadowHop 0.68s cubic-bezier(0.28,0.84,0.42,1) 2; }
+        .${UNIT_CLASS}[data-mode="done"] .agy-pet-paws,
+        .${UNIT_CLASS}[data-mode="poke"] .agy-pet-paws { animation:agyPetPawsCheer 0.68s ease-out 2; }
+        .${UNIT_CLASS}[data-mode="done"] .agy-pet-acc,
+        .${UNIT_CLASS}[data-mode="poke"] .agy-pet-acc { animation:agyPetAccPop 0.68s ease-out 2; }
+        .${UNIT_CLASS}[data-mode="done"] .agy-pet-sparkles { animation:agyPetSparkleTwinkle 0.85s ease-in-out infinite; }
 
-        #${ROOT_ID}[data-mode="sleeping"] .agy-pet-body,
-        #${ROOT_ID}[data-mode="sleeping"] img.agy-pet-sprite { animation:agyPetSleepBreathe 4.2s ease-in-out infinite; }
-        #${ROOT_ID}[data-mode="sleeping"] .agy-pet-sleep-bubble { animation:agyPetBubblePulse 3.2s ease-in-out infinite; }
-        #${ROOT_ID}[data-mode="sleeping"] .agy-pet-zzz { animation:agyPetZzz 2.6s ease-in-out infinite; }
+        .${UNIT_CLASS}[data-mode="sleeping"] .agy-pet-body,
+        .${UNIT_CLASS}[data-mode="sleeping"] img.agy-pet-sprite { animation:agyPetSleepBreathe 3.6s ease-in-out infinite; }
+        .${UNIT_CLASS}[data-mode="sleeping"] .agy-pet-sleep-bubble { animation:agyPetBubblePulse 3.2s ease-in-out infinite; }
+        .${UNIT_CLASS}[data-mode="sleeping"] .agy-pet-zzz span { animation:agyPetZzzFloat 2.4s ease-in-out infinite; will-change:transform,opacity; }
+        .${UNIT_CLASS}[data-mode="sleeping"] .agy-pet-zzz span:nth-child(2) { animation-delay:0.65s; }
+        .${UNIT_CLASS}[data-mode="sleeping"] .agy-pet-zzz span:nth-child(3) { animation-delay:1.3s; }
       }
 
+      @keyframes agyPetWalkBob {
+        0%,100%{transform:translate3d(0,0,0) rotate(-3deg) scale(1.03,0.97);}
+        50%{transform:translate3d(0,-4.5px,0) rotate(3deg) scale(0.97,1.04);}
+      }
+      @keyframes agyPetShadowWalk {
+        0%,100%{transform:scale(1.04);opacity:0.95;}
+        50%{transform:scale(0.84);opacity:0.65;}
+      }
       @keyframes agyPetBreathe { 0%,100%{transform:translate3d(0,0,0) scale(1,1);} 50%{transform:translate3d(0,-2px,0) scale(1.025,0.975);} }
       @keyframes agyPetBlink { 0%,91%,100%{transform:scaleY(1);} 95%{transform:scaleY(0.1);} }
       @keyframes agyPetEarTwitch { 0%,84%,100%{transform:rotate(0deg) scale(1,1);} 89%{transform:rotate(-3.5deg) scale(1.03,0.97);} 94%{transform:rotate(2deg) scale(0.99,1.02);} }
       @keyframes agyPetTailIdle { 0%{transform:rotate(-5deg);} 100%{transform:rotate(6deg);} }
       @keyframes agyPetWorkSquash { 0%,100%{transform:translate3d(0,0,0) scale(1,1);} 28%{transform:translate3d(0,1.5px,0) scale(1.05,0.95);} 62%{transform:translate3d(0,-3.5px,0) scale(0.97,1.04);} }
+      @keyframes agyPetWorkCast {
+        0%,100%{transform:translate3d(0,0,0) rotate(-3deg) scale(1.03,0.97);}
+        35%{transform:translate3d(0,-4px,0) rotate(3.5deg) scale(0.97,1.05);}
+        68%{transform:translate3d(0,1px,0) rotate(-1.5deg) scale(1.04,0.96);}
+      }
+      @keyframes agyPetWorkSparkle {
+        0%,100%{transform:translate3d(0,2px,0) scale(0.75);opacity:0.45;}
+        50%{transform:translate3d(0,-4px,0) scale(1.18);opacity:1;}
+      }
       @keyframes agyPetPawsBob { 0%,100%{transform:translate3d(0,0,0);} 50%{transform:translate3d(0,-2px,0);} }
       @keyframes agyPetPawTapL { 0%,100%{transform:translate3d(0,0,0) rotate(0deg);} 50%{transform:translate3d(0,-3.5px,0) rotate(-10deg);} }
       @keyframes agyPetPawTapR { 0%,100%{transform:translate3d(0,-3.5px,0) rotate(10deg);} 50%{transform:translate3d(0,0,0) rotate(0deg);} }
@@ -450,20 +537,20 @@
       @keyframes agyPetPawsCheer { 0%,100%{transform:translate3d(0,0,0);} 45%{transform:translate3d(0,-5px,0) scale(1.05);} }
       @keyframes agyPetAccPop { 0%,100%{transform:translate3d(0,0,0) scale(1);} 48%{transform:translate3d(0,-2.5px,0) scale(1.08);} }
       @keyframes agyPetSparkleTwinkle { 0%,100%{transform:scale(0.86) rotate(0deg);opacity:0.75;} 50%{transform:scale(1.14) rotate(8deg);opacity:1;} }
-      @keyframes agyPetSleepBreathe { 0%,100%{transform:translate3d(0,0,0) scale(1,1);} 50%{transform:translate3d(0,1px,0) scale(1.032,0.965);} }
+      @keyframes agyPetSleepBreathe { 0%,100%{transform:translate3d(0,1px,0) scale(1.02,0.98);} 50%{transform:translate3d(0,0,0) scale(0.99,1.02);} }
       @keyframes agyPetBubblePulse { 0%,100%{transform:scale(0.68);opacity:0.72;} 50%{transform:scale(1.18);opacity:0.98;} }
-      @keyframes agyPetZzz { 0%{transform:translate3d(0,2px,0);opacity:0.2;} 50%{transform:translate3d(3px,-5px,0);opacity:0.92;} 100%{transform:translate3d(6px,-11px,0);opacity:0;} }
+      @keyframes agyPetZzzFloat { 0%{transform:translate3d(0,3px,0) scale(0.75);opacity:0.15;} 45%{transform:translate3d(3px,-6px,0) scale(1.05);opacity:0.98;} 100%{transform:translate3d(6px,-14px,0) scale(0.9);opacity:0;} }
     `;
   }
 
-  function showBubble(text, ms) {
-    if (!quipsOn || !text) return;
-    const bubble = document.querySelector(`#${ROOT_ID} .agy-pet-bubble`);
+  function showUnitBubble(unit, text, ms) {
+    if (!quipsOn || !text || !unit || !unit.el) return;
+    const bubble = unit.el.querySelector('.agy-pet-bubble');
     if (!bubble) return;
     bubble.textContent = text;
     bubble.dataset.open = '1';
-    if (bubbleTimer) clearTimeout(bubbleTimer);
-    bubbleTimer = setTimeout(() => { bubbleTimer = 0; bubble.dataset.open = '0'; }, ms || POKE_MS);
+    if (unit.bubbleTimer) clearTimeout(unit.bubbleTimer);
+    unit.bubbleTimer = setTimeout(() => { unit.bubbleTimer = 0; bubble.dataset.open = '0'; }, ms || POKE_MS);
   }
 
   function renderFallbackSvg(stage, svgKey) {
@@ -475,32 +562,42 @@
     }
   }
 
-  function renderVisual() {
-    const stage = document.querySelector(`#${ROOT_ID} .agy-pet-stage`);
-    if (!stage) return;
+  function getEffectiveUnitMode(unit) {
+    if (!unit) return globalMode;
+    if (unit.pokeLock) return 'poke';
+    if (globalMode === 'sleeping') return unit.asleep ? 'sleeping' : 'idle';
+    return globalMode;
+  }
 
-    if (ILLUSTRATED_PACKS.has(preset)) {
-      preloadIllustratedPack(preset);
-      const pose = getPoseForMode(mode);
-      const url = resolveAssetUrl(`companions/${preset}/${pose}.webp`);
-      const fallbackKey = PACK_FALLBACK_SVG[preset] || 'astro_cat';
+  function renderUnitVisual(unit) {
+    if (!unit || !unit.el) return;
+    const stage = unit.el.querySelector('.agy-pet-stage');
+    if (!stage) return;
+    const p = unit.preset;
+    const m = getEffectiveUnitMode(unit);
+
+    if (ILLUSTRATED_PACKS.has(p)) {
+      preloadIllustratedPack(p);
+      const pose = getPoseForMode(m);
+      const url = resolveAssetUrl(`companions/${p}/${pose}.webp`);
+      const fallbackKey = PACK_FALLBACK_SVG[p] || 'astro_cat';
       if (!url) {
         renderFallbackSvg(stage, fallbackKey);
         return;
       }
-      let img = stage.dataset.packPreset === preset ? stage.querySelector('img.agy-pet-sprite') : null;
+      let img = stage.dataset.packPreset === p ? stage.querySelector('img.agy-pet-sprite') : null;
       if (!img) {
         stage.innerHTML = '';
         delete stage.dataset.svgKey;
-        stage.dataset.packPreset = preset;
+        stage.dataset.packPreset = p;
         img = document.createElement('img');
         img.className = 'agy-pet-sprite';
         img.draggable = false;
         img.decoding = 'async';
         img.alt = tr('comp.ariaLabel', 'Agent companion');
-        const capturedPreset = preset;
+        const capturedPreset = p;
         img.addEventListener('error', () => {
-          if (preset === capturedPreset && stage.contains(img)) {
+          if (unit.preset === capturedPreset && stage.contains(img)) {
             renderFallbackSvg(stage, PACK_FALLBACK_SVG[capturedPreset] || 'astro_cat');
           }
         });
@@ -513,7 +610,7 @@
       return;
     }
 
-    if (preset === 'builder' && AGY.mod.charBuilder && typeof AGY.mod.charBuilder.renderSvg === 'function') {
+    if (p === 'builder' && AGY.mod.charBuilder && typeof AGY.mod.charBuilder.renderSvg === 'function') {
       delete stage.dataset.packPreset;
       const key = `builder:${JSON.stringify(companionChar || {})}`;
       if (stage.dataset.svgKey !== key || !stage.querySelector('svg') || stage.querySelector('img.agy-pet-sprite')) {
@@ -523,9 +620,9 @@
       return;
     }
 
-    if (preset === 'custom') {
+    if (p === 'custom') {
       delete stage.dataset.packPreset;
-      const slotName = mode === 'working' ? 'working' : (mode === 'done' || mode === 'poke') ? 'done' : 'idle';
+      const slotName = m === 'working' ? 'working' : (m === 'done' || m === 'poke') ? 'done' : 'idle';
       const url = resolveMediaUrl(customSlots[slotName]) || resolveMediaUrl(customSlots.idle);
       if (url) {
         let img = stage.querySelector('img.agy-pet-sprite');
@@ -538,7 +635,7 @@
           img.decoding = 'async';
           img.alt = tr('comp.ariaLabel', 'Agent companion');
           img.addEventListener('error', () => {
-            if (preset === 'custom' && stage.contains(img)) {
+            if (unit.preset === 'custom' && stage.contains(img)) {
               renderFallbackSvg(stage, 'astro_cat');
             }
           });
@@ -549,78 +646,389 @@
       }
     }
 
-    renderFallbackSvg(stage, preset);
+    renderFallbackSvg(stage, p);
   }
 
-  function setMode(nextMode) {
-    mode = nextMode;
-    const root = document.getElementById(ROOT_ID);
-    if (root) root.dataset.mode = nextMode;
-    if (preset === 'custom' || ILLUSTRATED_PACKS.has(preset)) renderVisual();
+  function applyFacing(unit, walkDir) {
+    if (!unit || !unit.el) return;
+    const nativeDir = NATIVE_FACING[unit.preset] || 'right';
+    unit.dir = walkDir;
+    unit.el.dataset.dir = walkDir;
+    unit.el.dataset.flip = (walkDir !== nativeDir) ? '1' : '0';
+  }
+
+  function resolveMinimumSpacing(track) {
+    if (!track || squadUnits.length <= 1) return;
+    const span = track.right - track.left;
+    const minGap = Math.min(size * 0.94, span / squadUnits.length);
+    if (minGap < 12) return;
+
+    const mid = (track.left + track.right) * 0.45;
+    const sorted = squadUnits
+      .filter((u) => u && u.el && Number.isFinite(u.x))
+      .sort((a, b) => a.x - b.x);
+    if (sorted.length <= 1) return;
+
+    for (let i = 1; i < sorted.length; i++) {
+      if (sorted[i].x - sorted[i - 1].x < minGap) {
+        sorted[i].x = sorted[i - 1].x + minGap;
+      }
+    }
+    if (sorted[sorted.length - 1].x > track.right) {
+      sorted[sorted.length - 1].x = track.right;
+    }
+    for (let i = sorted.length - 2; i >= 0; i--) {
+      if (sorted[i + 1].x - sorted[i].x < minGap) {
+        sorted[i].x = sorted[i + 1].x - minGap;
+      }
+    }
+    for (let i = 0; i < sorted.length; i++) {
+      const u = sorted[i];
+      u.x = clamp(u.x, track.left, track.right);
+      u.el.dataset.side = u.x < mid ? 'left' : 'right';
+      const ly = Math.round(track.y + (u.laneOff || 0));
+      const key = `${Math.round(u.x)},${ly}`;
+      if (key !== u.lastPosKey) {
+        u.lastPosKey = key;
+        u.el.style.transform = `translate3d(${Math.round(u.x)}px, ${ly}px, 0)`;
+      }
+    }
+  }
+
+  function setGlobalMode(nextMode) {
+    globalMode = nextMode;
+    if (nextMode === 'working' && dock === 'composer') {
+      const track = getComposerTrack();
+      if (track) resolveMinimumSpacing(track);
+    }
+    for (let i = 0; i < squadUnits.length; i++) {
+      const u = squadUnits[i];
+      u.asleep = (nextMode === 'sleeping');
+      if (!u.pokeLock && u.el) {
+        const eff = getEffectiveUnitMode(u);
+        u.el.dataset.mode = eff;
+        const stage = u.el.querySelector('.agy-pet-stage');
+        if (stage) stage.title = u.asleep ? tr('comp.wakeHint', 'Click to wake up') : '';
+        if (u.preset === 'custom' || ILLUSTRATED_PACKS.has(u.preset)) renderUnitVisual(u);
+      }
+    }
   }
 
   function resetSleepTimer() {
     if (sleepTimer) { clearTimeout(sleepTimer); sleepTimer = 0; }
-    if (!enabled || mode === 'working') return;
+    if (!enabled || globalMode === 'working') return;
     sleepTimer = setTimeout(() => {
       sleepTimer = 0;
-      if (enabled && !wasWorking && !previewLock) setMode('sleeping');
+      if (enabled && !wasWorking && !previewLock) setGlobalMode('sleeping');
     }, SLEEP_MS);
   }
 
-  function updatePosition() {
-    posRaf = 0;
-    const root = document.getElementById(ROOT_ID);
-    if (!root) return;
+  function getComposerTrack() {
     const vw = window.innerWidth || 1280, vh = window.innerHeight || 800;
     const maxX = Math.max(8, vw - size - 8), maxY = Math.max(8, vh - size - 8);
-    let x = maxX - 14, y = Math.max(8, vh - size - 54);
+    const shell = document.querySelector('.agy-shell');
+    if (ro && shell && observedShell !== shell) {
+      try { if (observedShell) ro.unobserve(observedShell); ro.observe(shell); observedShell = shell; } catch (e) {}
+    }
+    const composer = document.querySelector('.surface-composer');
+    if (!composer) return null;
+    if (ro && observedComposer !== composer) {
+      try { if (observedComposer) ro.unobserve(observedComposer); ro.observe(composer); observedComposer = composer; } catch (e) {}
+    }
+    const r = composer.getBoundingClientRect();
+    if (r.width <= 40 || r.height <= 10) return null;
+    const left = clamp(r.left + 16, 8, maxX);
+    const right = clamp(r.right - size - 18, left, maxX);
+    const yOffset = TERRAIN_INPUT_STYLES.has(currentInputStyle) ? 1 : 6;
+    const y = clamp(r.top - size + yOffset, 8, maxY);
+    return { left, right, y };
+  }
+
+  function isSameSurface(a, b) {
+    if (!a || !b) return false;
+    if (dock === 'composer') return true;
+    const ay = Number.isFinite(a.freeY) ? a.freeY : (Number.isFinite(a.anchorY) ? a.anchorY : 0);
+    const by = Number.isFinite(b.freeY) ? b.freeY : (Number.isFinite(b.anchorY) ? b.anchorY : 0);
+    return Math.abs(ay - by) < size * 0.85;
+  }
+
+  function ensureFreeAnchor(unit, idx, vw, vh) {
+    const maxX = Math.max(8, vw - size - 8), maxY = Math.max(8, vh - size - 8);
+    if (!Number.isFinite(unit.anchorX) || !Number.isFinite(unit.anchorY)) {
+      const saved = loadFreePositions();
+      const slot = saved[String(idx)];
+      if (slot && Number.isFinite(slot.x) && Number.isFinite(slot.y)) {
+        unit.anchorX = slot.x;
+        unit.anchorY = slot.y;
+      } else {
+        const baseX = (saved['0'] && Number.isFinite(saved['0'].x)) ? saved['0'].x : (maxX - 18);
+        const baseY = (saved['0'] && Number.isFinite(saved['0'].y)) ? saved['0'].y : Math.max(8, vh - size - 54);
+        unit.anchorX = baseX - idx * (size + 26);
+        unit.anchorY = baseY;
+      }
+    }
+    unit.anchorX = clamp(unit.anchorX, 8, maxX);
+    unit.anchorY = clamp(unit.anchorY, 8, maxY);
+    unit.freeY = unit.anchorY;
+    if (!Number.isFinite(unit.x)) unit.x = unit.anchorX;
+  }
+
+  function getUnitTrack(unit, idx, composerTrack, vw, vh) {
+    if (dock === 'composer') return composerTrack;
+    ensureFreeAnchor(unit, idx, vw, vh);
+    const maxX = Math.max(8, vw - size - 8);
+    const pad = 95;
+    const left = clamp(unit.anchorX - pad, 8, maxX);
+    const right = clamp(unit.anchorX + pad, left, maxX);
+    const y = clamp(unit.anchorY, 8, Math.max(8, vh - size - 8));
+    return { left, right, y };
+  }
+
+  function assignLane(unit, fromX, toX) {
+    unit.lane = 0;
+    unit.laneTarget = 0;
+    if (unit.el) unit.el.style.zIndex = '';
+  }
+
+  function pickNextPatrolTarget(unit, track) {
+    if (!track) return unit.x || 0;
+    const span = track.right - track.left;
+    if (span < 16) return track.right;
+    const cur = Number.isFinite(unit.x) ? unit.x : track.right;
+    const minHop = Math.min(120, Math.max(24, span * 0.32));
+    const goLeft = cur > (track.left + span * 0.66)
+      ? true
+      : (cur < (track.left + span * 0.34) ? false : Math.random() < 0.5);
+    let cand;
+    if (Math.random() < 0.4) {
+      const edge = Math.min(span * 0.12, 40);
+      cand = goLeft ? track.left + Math.random() * edge : track.right - Math.random() * edge;
+    } else if (goLeft) {
+      const hi = Math.max(track.left, cur - minHop);
+      cand = track.left + Math.random() * Math.max(0, hi - track.left);
+    } else {
+      const lo = Math.min(track.right, cur + minHop);
+      cand = lo + Math.random() * Math.max(0, track.right - lo);
+    }
+    cand = clamp(cand, track.left, track.right);
+    assignLane(unit, cur, cand);
+    return cand;
+  }
+
+  function stopPatrol() {
+    if (patrolRaf) { cancelAnimationFrame(patrolRaf); patrolRaf = 0; }
+    patrolLastTs = 0;
+    for (let i = 0; i < squadUnits.length; i++) {
+      const u = squadUnits[i];
+      u.walking = false;
+      if (u.el) u.el.dataset.walking = '0';
+    }
+  }
+
+  function stepPatrol(ts) {
+    patrolRaf = 0;
+    if (!enabled || document.hidden || prefersReducedMotion() || squadUnits.length === 0) {
+      stopPatrol();
+      return;
+    }
+    if (patrolLastTs && ts - patrolLastTs < PATROL_FRAME_MS) {
+      patrolRaf = requestAnimationFrame(stepPatrol);
+      return;
+    }
+    const dt = patrolLastTs ? Math.min(0.08, (ts - patrolLastTs) / 1000) : 0.033;
+    patrolLastTs = ts;
+
+    const vw = window.innerWidth || 1280, vh = window.innerHeight || 800;
+    const composerTrack = dock === 'composer' ? getComposerTrack() : null;
+    if (dock === 'composer' && (!composerTrack || (composerTrack.right - composerTrack.left) < 24)) {
+      for (let i = 0; i < squadUnits.length; i++) {
+        const u = squadUnits[i];
+        if (u.walking) { u.walking = false; if (u.el) u.el.dataset.walking = '0'; }
+      }
+      patrolRaf = requestAnimationFrame(stepPatrol);
+      return;
+    }
+
+    for (let i = 0; i < squadUnits.length; i++) {
+      const u = squadUnits[i];
+      if (!u.el) continue;
+      const track = getUnitTrack(u, i, composerTrack, vw, vh);
+      if (!track || (track.right - track.left) < 16) {
+        if (u.walking) { u.walking = false; u.el.dataset.walking = '0'; }
+        continue;
+      }
+      const span = track.right - track.left;
+      const mid = dock === 'composer' ? ((track.left + track.right) * 0.45) : (vw * 0.45);
+      if (!Number.isFinite(u.x)) {
+        const frac = squadUnits.length > 1 ? i / (squadUnits.length - 1) : 1;
+        u.x = dock === 'composer' ? (track.left + span * frac) : u.anchorX;
+      }
+      u.x = clamp(u.x, track.left, track.right);
+      if (!Number.isFinite(u.targetX)) u.targetX = pickNextPatrolTarget(u, track);
+      u.targetX = clamp(u.targetX, track.left, track.right);
+
+      const uMode = getEffectiveUnitMode(u);
+      if (uMode !== 'idle' || u.hoverPaused || (dragState && dragState.unit === u)) {
+        if (u.walking) { u.walking = false; u.el.dataset.walking = '0'; }
+        continue;
+      }
+
+      if (ts < u.pauseUntil) {
+        if (u.walking) { u.walking = false; u.el.dataset.walking = '0'; }
+        continue;
+      }
+
+      const dx = u.targetX - u.x;
+      if (Math.abs(dx) <= 2) {
+        u.x = u.targetX;
+        u.walking = false;
+        u.el.dataset.walking = '0';
+        u.pauseUntil = ts + 1800 + Math.random() * 2400;
+        u.targetX = pickNextPatrolTarget(u, track);
+      } else {
+        const step = Math.sign(dx) * Math.min(Math.abs(dx), u.speed * dt);
+        u.x = clamp(u.x + step, track.left, track.right);
+        const lt = Number.isFinite(u.laneTarget) ? u.laneTarget : 0;
+        u.laneOff = (u.laneOff || 0) + (lt - (u.laneOff || 0)) * Math.min(1, dt * 9);
+        const walkDir = dx < 0 ? 'left' : 'right';
+        u.walking = true;
+        u.el.dataset.walking = '1';
+        applyFacing(u, walkDir);
+        u.el.dataset.side = u.x < mid ? 'left' : 'right';
+        const ly = Math.round(track.y + (u.laneOff || 0));
+        const key = `${Math.round(u.x)},${ly}`;
+        if (key !== u.lastPosKey) {
+          u.lastPosKey = key;
+          u.el.style.transform = `translate3d(${Math.round(u.x)}px, ${ly}px, 0)`;
+        }
+      }
+    }
+
+    patrolRaf = requestAnimationFrame(stepPatrol);
+  }
+
+  function startPatrol() {
+    if (!enabled || document.hidden || prefersReducedMotion()) {
+      stopPatrol();
+      return;
+    }
+    if (!patrolRaf) {
+      patrolLastTs = 0;
+      patrolRaf = requestAnimationFrame(stepPatrol);
+    }
+  }
+
+  function updatePositions() {
+    posRaf = 0;
+    if (squadUnits.length === 0) return;
+    const vw = window.innerWidth || 1280, vh = window.innerHeight || 800;
 
     if (dock === 'composer') {
-      const shell = document.querySelector('.agy-shell');
-      if (ro && shell && observedShell !== shell) {
-        try { if (observedShell) ro.unobserve(observedShell); ro.observe(shell); observedShell = shell; } catch (e) {}
-      }
-      const composer = document.querySelector('.surface-composer');
-      if (composer) {
-        if (ro && observedComposer !== composer) {
-          try { if (observedComposer) ro.unobserve(observedComposer); ro.observe(composer); observedComposer = composer; } catch (e) {}
+      const track = getComposerTrack();
+      if (!track) return;
+      const span = track.right - track.left;
+      const mid = (track.left + track.right) * 0.45;
+      for (let i = 0; i < squadUnits.length; i++) {
+        const u = squadUnits[i];
+        if (!u.el) continue;
+        u.el.dataset.dock = 'composer';
+        if (!Number.isFinite(u.x)) {
+          const frac = squadUnits.length > 1 ? i / (squadUnits.length - 1) : 1;
+          u.x = track.left + span * frac;
         }
-        const r = composer.getBoundingClientRect();
-        if (r.width > 40 && r.height > 10) {
-          x = clamp(r.right - size - 18, 8, maxX);
-          y = clamp(r.top - size + 10, 8, maxY);
+        u.x = clamp(u.x, track.left, track.right);
+        applyFacing(u, u.dir || (i % 2 === 0 ? 'left' : 'right'));
+        u.el.dataset.side = u.x < mid ? 'left' : 'right';
+        const ly = Math.round(track.y + (u.laneOff || 0));
+        const key = `${Math.round(u.x)},${ly}`;
+        if (key !== u.lastPosKey) {
+          u.lastPosKey = key;
+          u.el.style.transform = `translate3d(${Math.round(u.x)}px, ${ly}px, 0)`;
         }
       }
+      if (globalMode === 'working') resolveMinimumSpacing(track);
     } else {
-      if (!cornerPos) cornerPos = loadCornerPos() || { x, y };
-      x = clamp(cornerPos.x, 8, maxX);
-      y = clamp(cornerPos.y, 8, maxY);
-      cornerPos = { x, y };
-    }
-
-    const key = `${Math.round(x)},${Math.round(y)}`;
-    if (key !== lastPosKey) {
-      lastPosKey = key;
-      root.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
+      const maxX = Math.max(8, vw - size - 8), maxY = Math.max(8, vh - size - 8);
+      for (let i = 0; i < squadUnits.length; i++) {
+        const u = squadUnits[i];
+        if (!u.el) continue;
+        u.el.dataset.dock = 'corner';
+        const track = getUnitTrack(u, i, null, vw, vh);
+        u.x = clamp(u.x, track.left, track.right);
+        u.anchorX = clamp(u.anchorX, 8, maxX);
+        u.anchorY = clamp(u.anchorY, 8, maxY);
+        u.freeY = u.anchorY;
+        applyFacing(u, u.dir || (i % 2 === 0 ? 'left' : 'right'));
+        u.el.dataset.side = u.x < (vw * 0.45) ? 'left' : 'right';
+        const key = `${Math.round(u.x)},${Math.round(track.y)}`;
+        if (key !== u.lastPosKey) {
+          u.lastPosKey = key;
+          u.el.style.transform = `translate3d(${Math.round(u.x)}px, ${Math.round(track.y)}px, 0)`;
+        }
+      }
     }
   }
 
-  function schedulePosition() {
-    if (!posRaf && enabled) posRaf = requestAnimationFrame(updatePosition);
+  function schedulePositions() {
+    if (!posRaf && enabled) posRaf = requestAnimationFrame(updatePositions);
   }
 
-  function mountRoot() {
-    let root = document.getElementById(ROOT_ID);
-    if (root) return root;
-    if (!document.body) return null;
+  function pokeUnit(unit) {
+    if (!enabled || !unit || !unit.el) return;
+    if (unit.pokeTimer) { clearTimeout(unit.pokeTimer); unit.pokeTimer = 0; }
 
-    ac = new AbortController();
+    const wasSleeping = unit.asleep || (unit.el && unit.el.dataset.mode === 'sleeping');
+    if (wasSleeping) {
+      unit.asleep = false;
+      if (squadUnits.every((u) => !u.asleep)) {
+        if (previewLock && globalMode === 'sleeping') {
+          if (previewTimer) { clearTimeout(previewTimer); previewTimer = 0; }
+          previewLock = false;
+        }
+        globalMode = 'idle';
+        resetSleepTimer();
+      }
+      unit.pauseUntil = 0;
+      const vw = window.innerWidth || 1280, vh = window.innerHeight || 800;
+      const idx = Math.max(0, squadUnits.indexOf(unit));
+      const track = getUnitTrack(unit, idx, dock === 'composer' ? getComposerTrack() : null, vw, vh);
+      if (track) unit.targetX = pickNextPatrolTarget(unit, track);
+    }
+
+    unit.pokeLock = true;
+    unit.el.dataset.mode = 'poke';
+    const stage = unit.el.querySelector('.agy-pet-stage');
+    if (stage) stage.title = '';
+    if (unit.preset === 'custom' || ILLUSTRATED_PACKS.has(unit.preset)) renderUnitVisual(unit);
+
+    const quipList = getLocalizedQuips(unit.preset);
+    const msg = wasSleeping
+      ? tr('comp.wakeQuip', 'Yawn~ Awake and strolling!')
+      : quipList[quipIdx++ % quipList.length];
+    showUnitBubble(unit, msg, POKE_MS);
+
+    unit.pokeTimer = setTimeout(() => {
+      unit.pokeTimer = 0;
+      unit.pokeLock = false;
+      if (unit.el) {
+        unit.el.dataset.mode = (wasWorking && !previewLock) ? 'working' : getEffectiveUnitMode(unit);
+        if (unit.preset === 'custom' || ILLUSTRATED_PACKS.has(unit.preset)) renderUnitVisual(unit);
+      }
+      startPatrol();
+      resetSleepTimer();
+    }, wasSleeping ? 900 : 1350);
+  }
+
+  function createUnitElement(unit) {
+    if (!document.body || !ac) return null;
     const sig = ac.signal;
-
-    root = document.createElement('div');
-    root.id = ROOT_ID;
-    root.dataset.mode = mode;
+    const el = document.createElement('div');
+    el.id = unit.id;
+    el.className = UNIT_CLASS;
+    el.dataset.preset = unit.preset;
+    el.dataset.mode = globalMode;
+    el.dataset.flip = '0';
+    el.style.setProperty('--agy-pet-size', `${size}px`);
 
     const bubble = document.createElement('div');
     bubble.className = 'agy-pet-bubble';
@@ -630,7 +1038,16 @@
     const zzz = document.createElement('span');
     zzz.className = 'agy-pet-zzz';
     zzz.setAttribute('aria-hidden', 'true');
-    zzz.textContent = 'Zzz';
+    zzz.innerHTML = '<span>z</span><span>Z</span><span>Z</span>';
+
+    const groundShadow = document.createElement('span');
+    groundShadow.className = 'agy-pet-ground-shadow';
+    groundShadow.setAttribute('aria-hidden', 'true');
+
+    const workFx = document.createElement('span');
+    workFx.className = 'agy-pet-work-fx';
+    workFx.setAttribute('aria-hidden', 'true');
+    workFx.innerHTML = '<span>✦</span><span>✧</span><span>✦</span>';
 
     const stage = document.createElement('button');
     stage.type = 'button';
@@ -646,51 +1063,155 @@
     closeBtn.textContent = '×';
     closeBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (typeof AGY.applyTheme === 'function') AGY.applyTheme({ companionEnabled: false });
-      else destroy();
+      if (unit.isLeader) {
+        if (typeof AGY.applyTheme === 'function') AGY.applyTheme({ companionEnabled: false });
+        else destroy();
+      } else if (typeof AGY.getState === 'function' && typeof AGY.applyTheme === 'function') {
+        const cur = AGY.getState().companionSquad || [];
+        const next = cur.filter((_, idx) => idx !== unit.extraIndex);
+        AGY.applyTheme({ companionSquad: next });
+      }
     }, { signal: sig });
 
     stage.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
+      if (dock !== 'corner' || e.button !== 0) return;
+      const vw = window.innerWidth || 1280, vh = window.innerHeight || 800;
+      const idx = Math.max(0, squadUnits.indexOf(unit));
+      ensureFreeAnchor(unit, idx, vw, vh);
       dragState = {
-        id: e.pointerId, startX: e.clientX, startY: e.clientY, moved: false,
-        baseX: cornerPos ? cornerPos.x : (window.innerWidth - size - 22),
-        baseY: cornerPos ? cornerPos.y : (window.innerHeight - size - 54)
+        unit,
+        idx,
+        id: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        moved: false,
+        baseX: Number.isFinite(unit.x) ? unit.x : unit.anchorX,
+        baseY: Number.isFinite(unit.freeY) ? unit.freeY : unit.anchorY
       };
-      if (dock === 'corner' && stage.setPointerCapture) {
+      if (stage.setPointerCapture) {
         try { stage.setPointerCapture(e.pointerId); } catch (err) {}
       }
     }, { signal: sig });
 
-    stage.addEventListener('pointermove', (e) => {
-      if (!dragState || dragState.id !== e.pointerId || dock !== 'corner') return;
+    window.addEventListener('pointermove', (e) => {
+      if (!dragState || dragState.unit !== unit || dragState.id !== e.pointerId || dock !== 'corner') return;
       const dx = e.clientX - dragState.startX, dy = e.clientY - dragState.startY;
       if (!dragState.moved && Math.hypot(dx, dy) > 5) dragState.moved = true;
       if (dragState.moved) {
-        cornerPos = { x: dragState.baseX + dx, y: dragState.baseY + dy };
-        updatePosition();
+        const vw = window.innerWidth || 1280, vh = window.innerHeight || 800;
+        const maxX = Math.max(8, vw - size - 8), maxY = Math.max(8, vh - size - 8);
+        unit.walking = false;
+        el.dataset.dragging = '1';
+        el.dataset.walking = '0';
+        unit.x = clamp(dragState.baseX + dx, 8, maxX);
+        unit.anchorX = unit.x;
+        unit.anchorY = clamp(dragState.baseY + dy, 8, maxY);
+        unit.freeY = unit.anchorY;
+        el.dataset.side = unit.x < (vw * 0.45) ? 'left' : 'right';
+        unit.lastPosKey = `${Math.round(unit.x)},${Math.round(unit.anchorY)}`;
+        el.style.transform = `translate3d(${Math.round(unit.x)}px, ${Math.round(unit.anchorY)}px, 0)`;
       }
     }, { signal: sig });
 
-    stage.addEventListener('pointerup', (e) => {
-      if (!dragState || dragState.id !== e.pointerId) return;
-      justDragged = dragState.moved;
+    const finishDrag = (e) => {
+      if (!dragState || dragState.unit !== unit || (e && e.pointerId !== undefined && dragState.id !== e.pointerId)) return;
+      const moved = dragState.moved;
+      const idx = dragState.idx;
+      unit.justDragged = moved;
+      if (moved) setTimeout(() => { unit.justDragged = false; }, 0);
       dragState = null;
-      if (justDragged && dock === 'corner' && cornerPos) saveCornerPos(cornerPos);
-    }, { signal: sig });
+      delete el.dataset.dragging;
+      if (moved && dock === 'corner') {
+        saveFreePositions();
+        const nowTs = typeof performance !== 'undefined' ? performance.now() : 0;
+        unit.pauseUntil = nowTs + 700;
+        const vw = window.innerWidth || 1280, vh = window.innerHeight || 800;
+        unit.targetX = pickNextPatrolTarget(unit, getUnitTrack(unit, idx, null, vw, vh));
+      }
+    };
+    window.addEventListener('pointerup', finishDrag, { signal: sig });
+    window.addEventListener('pointercancel', finishDrag, { signal: sig });
 
-    stage.addEventListener('pointercancel', () => { dragState = null; justDragged = false; }, { signal: sig });
     stage.addEventListener('click', () => {
-      if (justDragged) { justDragged = false; return; }
-      triggerPreview('poke');
+      if (unit.justDragged) { unit.justDragged = false; return; }
+      pokeUnit(unit);
     }, { signal: sig });
 
-    root.appendChild(bubble); root.appendChild(zzz); root.appendChild(stage); root.appendChild(closeBtn);
-    document.body.appendChild(root);
+    el.addEventListener('pointerenter', () => { unit.hoverPaused = true; }, { signal: sig });
+    el.addEventListener('pointerleave', () => { unit.hoverPaused = false; }, { signal: sig });
 
-    window.addEventListener('resize', schedulePosition, { passive: true, signal: sig });
-    if (typeof ResizeObserver !== 'undefined') ro = new ResizeObserver(schedulePosition);
-    return root;
+    el.appendChild(bubble); el.appendChild(zzz); el.appendChild(workFx); el.appendChild(groundShadow); el.appendChild(stage); el.appendChild(closeBtn);
+    document.body.appendChild(el);
+    return el;
+  }
+
+  function ensureSharedListeners() {
+    if (ac) return;
+    ac = new AbortController();
+    const sig = ac.signal;
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) stopPatrol();
+      else if (enabled) startPatrol();
+    }, { signal: sig });
+    window.addEventListener('resize', schedulePositions, { passive: true, signal: sig });
+    if (typeof ResizeObserver !== 'undefined') ro = new ResizeObserver(schedulePositions);
+  }
+
+  function removeAllUnitNodes() {
+    for (let i = 0; i < squadUnits.length; i++) {
+      const u = squadUnits[i];
+      if (u.pokeTimer) clearTimeout(u.pokeTimer);
+      if (u.bubbleTimer) clearTimeout(u.bubbleTimer);
+      if (u.el) u.el.remove();
+    }
+    squadUnits = [];
+    document.querySelectorAll(`.${UNIT_CLASS}, #${ROOT_ID}, [id^="agy-companion-extra-"]`).forEach((n) => n.remove());
+  }
+
+  function rebuildSquadIfNeeded(desiredPresets) {
+    const sameLen = squadUnits.length === desiredPresets.length;
+    const sameAll = sameLen && squadUnits.every((u, i) => u.preset === desiredPresets[i]);
+    if (sameAll) return;
+
+    const oldPositions = squadUnits.map((u) => ({ x: u.x, targetX: u.targetX, dir: u.dir }));
+    removeAllUnitNodes();
+    ensureSharedListeners();
+
+    const now = typeof performance !== 'undefined' ? performance.now() : 0;
+    for (let i = 0; i < desiredPresets.length; i++) {
+      const prev = oldPositions[i] || null;
+      const unit = {
+        id: i === 0 ? ROOT_ID : `agy-companion-extra-${i}`,
+        isLeader: i === 0,
+        extraIndex: i - 1,
+        preset: desiredPresets[i],
+        el: null,
+        x: prev && Number.isFinite(prev.x) ? prev.x : null,
+        anchorX: null,
+        anchorY: null,
+        freeY: null,
+        targetX: prev && Number.isFinite(prev.targetX) ? prev.targetX : null,
+        dir: prev && prev.dir ? prev.dir : (i % 2 === 0 ? 'left' : 'right'),
+        walking: false,
+        pauseUntil: i === 0 ? 0 : now + i * 350,
+        speed: UNIT_SPEEDS[i % UNIT_SPEEDS.length],
+        hoverPaused: false,
+        lane: i % 2,
+        laneOff: 0,
+        laneTarget: 0,
+        justDragged: false,
+        asleep: globalMode === 'sleeping',
+        pokeLock: false,
+        pokeTimer: 0,
+        bubbleTimer: 0,
+        lastPosKey: ''
+      };
+      unit.el = createUnitElement(unit);
+      if (unit.el) {
+        renderUnitVisual(unit);
+        squadUnits.push(unit);
+      }
+    }
   }
 
   function notifyDomActivity() {
@@ -703,51 +1224,49 @@
       else delete composer.dataset.agyWorking;
     }
     if (!enabled) { wasWorking = isWorking; return; }
-    if (dock === 'composer') schedulePosition();
+    if (dock === 'composer') schedulePositions();
     if (previewLock) { wasWorking = isWorking; return; }
 
     if (isWorking) {
       if (doneTimer) { clearTimeout(doneTimer); doneTimer = 0; }
       if (sleepTimer) { clearTimeout(sleepTimer); sleepTimer = 0; }
-      if (mode !== 'working') setMode('working');
+      if (globalMode !== 'working') setGlobalMode('working');
     } else if (wasWorking) {
-      setMode('done');
+      setGlobalMode('done');
       const doneList = getLocalizedDoneQuips();
-      showBubble(doneList[quipIdx++ % doneList.length], DONE_MS);
+      if (squadUnits[0]) showUnitBubble(squadUnits[0], doneList[quipIdx++ % doneList.length], DONE_MS);
       if (doneTimer) clearTimeout(doneTimer);
       doneTimer = setTimeout(() => {
         doneTimer = 0;
-        if (enabled && !wasWorking && !previewLock) { setMode('idle'); resetSleepTimer(); }
+        if (enabled && !wasWorking && !previewLock) { setGlobalMode('idle'); resetSleepTimer(); }
       }, DONE_MS);
-    } else if (mode === 'working') {
-      setMode('idle'); resetSleepTimer();
-    } else if (!sleepTimer && mode === 'idle') {
+    } else if (globalMode === 'working') {
+      setGlobalMode('idle'); resetSleepTimer();
+    } else if (!sleepTimer && globalMode === 'idle') {
       resetSleepTimer();
     }
     wasWorking = isWorking;
   }
 
   function triggerPreview(stateName) {
-    if (!enabled || !document.getElementById(ROOT_ID)) return;
+    if (!enabled || squadUnits.length === 0) return;
     if (previewTimer) { clearTimeout(previewTimer); previewTimer = 0; }
+    const leader = squadUnits[0];
     if (stateName === 'working') {
-      previewLock = true; setMode('working'); showBubble(tr('comp.thinking', 'Thinking...'), 2400);
+      previewLock = true; setGlobalMode('working'); showUnitBubble(leader, tr('comp.thinking', 'Thinking...'), 2400);
       previewTimer = setTimeout(() => { previewTimer = 0; previewLock = false; notifyDomActivity(); }, 3000);
     } else if (stateName === 'done') {
-      previewLock = true; setMode('done');
+      previewLock = true; setGlobalMode('done');
       const doneList = getLocalizedDoneQuips();
-      showBubble(doneList[quipIdx++ % doneList.length], DONE_MS);
-      previewTimer = setTimeout(() => { previewTimer = 0; previewLock = false; setMode('idle'); resetSleepTimer(); }, DONE_MS);
+      showUnitBubble(leader, doneList[quipIdx++ % doneList.length], DONE_MS);
+      previewTimer = setTimeout(() => { previewTimer = 0; previewLock = false; setGlobalMode('idle'); resetSleepTimer(); }, DONE_MS);
     } else if (stateName === 'sleeping') {
-      previewLock = true; setMode('sleeping');
+      previewLock = true; setGlobalMode('sleeping');
       previewTimer = setTimeout(() => { previewTimer = 0; previewLock = false; notifyDomActivity(); }, 4000);
     } else if (stateName === 'idle') {
-      previewLock = false; setMode('idle'); resetSleepTimer();
+      previewLock = false; setGlobalMode('idle'); resetSleepTimer();
     } else if (stateName === 'poke') {
-      previewLock = true; setMode('poke');
-      const quipList = getLocalizedQuips();
-      showBubble(quipList[quipIdx++ % quipList.length], POKE_MS);
-      previewTimer = setTimeout(() => { previewTimer = 0; previewLock = false; setMode(wasWorking ? 'working' : 'idle'); resetSleepTimer(); }, 1350);
+      pokeUnit(leader);
     }
   }
 
@@ -756,8 +1275,10 @@
     if (!s.companionEnabled) { destroy(); return; }
 
     enabled = true;
+    const prevDock = dock;
     preset = VALID_PRESETS.has(s.companionPreset) ? s.companionPreset : 'astro_cat';
     dock = s.companionDock === 'corner' ? 'corner' : 'composer';
+    currentInputStyle = String(s.inputStyle || 'sleek_glow');
     size = clamp(parseInt(s.companionSize, 10) || DEFAULT_SIZE, 44, 128);
     quipsOn = s.companionQuips !== false;
     const rawCustom = s.companionCustom && typeof s.companionCustom === 'object' ? s.companionCustom : {};
@@ -766,33 +1287,86 @@
       ? AGY.mod.charBuilder.sanitizeChar(s.companionChar)
       : (s.companionChar && typeof s.companionChar === 'object' ? s.companionChar : null);
 
+    const rawSquad = Array.isArray(s.companionSquad) ? s.companionSquad : [];
+    squadList = rawSquad
+      .filter((k) => typeof k === 'string' && VALID_PRESETS.has(k))
+      .slice(0, MAX_EXTRA_SQUAD);
+    const desired = [preset, ...squadList];
+
     ensureStyle(theme);
-    const root = mountRoot();
-    if (!root) return;
-    root.style.setProperty('--agy-pet-size', `${size}px`);
-    refreshLocalizedAttrs(root);
-    lastPosKey = '';
-    renderVisual();
-    updatePosition();
+    rebuildSquadIfNeeded(desired);
+    if (prevDock !== dock) {
+      for (let i = 0; i < squadUnits.length; i++) {
+        squadUnits[i].x = null;
+        squadUnits[i].targetX = null;
+        if (dock === 'corner') {
+          squadUnits[i].anchorX = null;
+          squadUnits[i].anchorY = null;
+        }
+      }
+    }
+
+    for (let i = 0; i < squadUnits.length; i++) {
+      const u = squadUnits[i];
+      if (!u.el) continue;
+      u.el.style.setProperty('--agy-pet-size', `${size}px`);
+      u.lastPosKey = '';
+      const ariaLabel = tr('comp.ariaLabel', 'Agent companion');
+      const hideLabel = tr('comp.hide', 'Hide companion');
+      const stage = u.el.querySelector('.agy-pet-stage');
+      if (stage) {
+        stage.setAttribute('aria-label', ariaLabel);
+        const img = stage.querySelector('img.agy-pet-sprite');
+        if (img) img.alt = ariaLabel;
+      }
+      const closeBtn = u.el.querySelector('.agy-pet-close');
+      if (closeBtn) {
+        closeBtn.setAttribute('aria-label', hideLabel);
+        closeBtn.title = hideLabel;
+      }
+      renderUnitVisual(u);
+    }
+
+    updatePositions();
+    startPatrol();
     notifyDomActivity();
   }
 
   function getState() {
-    return { enabled, mode, preset, dock };
+    const compY = dock === 'composer' ? (getComposerTrack()?.y || 0) : 0;
+    return {
+      enabled,
+      mode: globalMode,
+      preset,
+      dock,
+      squadCount: squadUnits.length,
+      units: squadUnits.map((u) => ({
+        id: u.id,
+        preset: u.preset,
+        mode: u.el ? u.el.dataset.mode : getEffectiveUnitMode(u),
+        asleep: Boolean(u.asleep),
+        dir: u.dir,
+        flip: u.el ? u.el.dataset.flip : null,
+        x: Math.round(u.x || 0),
+        y: Math.round(dock === 'corner' ? (u.freeY || u.anchorY || 0) : compY),
+        anchorX: Number.isFinite(u.anchorX) ? Math.round(u.anchorX) : null,
+        anchorY: Number.isFinite(u.anchorY) ? Math.round(u.anchorY) : null
+      }))
+    };
   }
 
   function destroy() {
-    enabled = false; mode = 'idle'; previewLock = false; dragState = null; justDragged = false;
-    companionChar = null;
-    observedComposer = null; observedShell = null; lastPosKey = '';
+    stopPatrol();
+    enabled = false; globalMode = 'idle'; previewLock = false; dragState = null;
+    companionChar = null; squadList = [];
+    observedComposer = null; observedShell = null;
     if (sleepTimer) { clearTimeout(sleepTimer); sleepTimer = 0; }
     if (doneTimer) { clearTimeout(doneTimer); doneTimer = 0; }
-    if (bubbleTimer) { clearTimeout(bubbleTimer); bubbleTimer = 0; }
     if (previewTimer) { clearTimeout(previewTimer); previewTimer = 0; }
     if (posRaf) { cancelAnimationFrame(posRaf); posRaf = 0; }
     if (ro) { try { ro.disconnect(); } catch (e) {} ro = null; }
     if (ac) { try { ac.abort(); } catch (e) {} ac = null; }
-    const root = document.getElementById(ROOT_ID); if (root) root.remove();
+    removeAllUnitNodes();
     const style = document.getElementById(STYLE_ID); if (style) style.remove();
   }
 

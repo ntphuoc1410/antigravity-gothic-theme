@@ -115,7 +115,7 @@ const INSPECT_EXPR = `(() => {
     const shellBackdrop = shellEl ? (getComputedStyle(shellEl).backdropFilter || 'none') : 'none';
     const hasLiveBlurRule = /blur\\(/i.test(shellBackdrop) || liveBlurScrollers.length > 0;
     const prebakedGlassPresent = shellEl ? Boolean(shellEl.style.getPropertyValue('--agy-l-glass-bg')) : false;
-    const fxCanvas = document.getElementById('agy-fx-canvas');
+    const fxCanvas = document.getElementById('agy-fx-canvas-v2') || document.getElementById('agy-fx-canvas');
     const fxAurora = document.getElementById('agy-fx-aurora');
     const compRoot = document.getElementById('agy-companion-root');
     const initCfg = window.__AGY_INITIAL_CONFIG__ || {};

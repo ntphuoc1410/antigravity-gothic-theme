@@ -36,6 +36,23 @@
   const STORAGE_NIGHT_THEME = 'agy_night_theme_v4';
   const STORAGE_LANGUAGE = 'agy_language_v4';
   const STORAGE_COMPANION_CHAR = 'agy_companion_char_v4';
+  const STORAGE_USER_FRAME_STYLE = 'agy_user_frame_style_v5';
+  const STORAGE_USER_FRAME_COLOR = 'agy_user_frame_color_v5';
+  const STORAGE_DRAGON_TINT = 'agy_dragon_tint_v5';
+  const STORAGE_DRAGON_HUE = 'agy_dragon_hue_v5';
+  const STORAGE_FRAME_MINI_PET = 'agy_frame_mini_pet_v5';
+  const STORAGE_AI_FRAME_STYLE = 'agy_ai_frame_style_v5';
+  const STORAGE_AI_FRAME_COLOR = 'agy_ai_frame_color_v5';
+  const STORAGE_INPUT_FRAME_COLOR = 'agy_input_frame_color_v5';
+  const STORAGE_COMPANION_SQUAD = 'agy_companion_squad_v5';
+  const STORAGE_AI_WALKERS_ENABLED = 'agy_ai_walkers_enabled_v5';
+  const STORAGE_AI_WALKER_PACK = 'agy_ai_walker_pack_v5';
+  const STORAGE_AI_WALKER_COUNT = 'agy_ai_walker_count_v5';
+  const STORAGE_COMPOSER_AURA_STYLE = 'agy_composer_aura_style_v5';
+  const STORAGE_TYPING_SPARK_STYLE = 'agy_typing_spark_style_v5';
+  const STORAGE_SEND_BURST = 'agy_send_burst_v5';
+  const STORAGE_CLICK_RIPPLE = 'agy_click_ripple_v5';
+  const STORAGE_AI_DONE_PULSE = 'agy_ai_done_pulse_v5';
 
   const ALL_STORAGE_KEYS = [
     STORAGE_THEME, STORAGE_BUBBLE, STORAGE_INPUT, STORAGE_DIMMING, STORAGE_WP_ENABLED,
@@ -46,13 +63,22 @@
     STORAGE_COMPANION_PRESET, STORAGE_COMPANION_DOCK, STORAGE_COMPANION_SIZE,
     STORAGE_COMPANION_QUIPS, STORAGE_COMPANION_CUSTOM, STORAGE_CHAT_FONT,
     STORAGE_CHAT_FONT_SIZE, STORAGE_BUBBLE_RADIUS, STORAGE_AUTO_SCHEME,
-    STORAGE_DAY_THEME, STORAGE_NIGHT_THEME, STORAGE_LANGUAGE, STORAGE_COMPANION_CHAR
+    STORAGE_DAY_THEME, STORAGE_NIGHT_THEME, STORAGE_LANGUAGE, STORAGE_COMPANION_CHAR,
+    STORAGE_USER_FRAME_STYLE, STORAGE_USER_FRAME_COLOR, STORAGE_DRAGON_TINT, STORAGE_DRAGON_HUE,
+    STORAGE_FRAME_MINI_PET, STORAGE_AI_FRAME_STYLE, STORAGE_AI_FRAME_COLOR, STORAGE_INPUT_FRAME_COLOR,
+    STORAGE_COMPANION_SQUAD, STORAGE_AI_WALKERS_ENABLED, STORAGE_AI_WALKER_PACK, STORAGE_AI_WALKER_COUNT,
+    STORAGE_COMPOSER_AURA_STYLE, STORAGE_TYPING_SPARK_STYLE, STORAGE_SEND_BURST,
+    STORAGE_CLICK_RIPPLE, STORAGE_AI_DONE_PULSE
   ];
 
-  const VALID_AMBIENT_FX = new Set(['off', 'stardust', 'sakura', 'snow', 'cyber_rain', 'aurora']);
+  const VALID_AMBIENT_FX = new Set([
+    'off', 'stardust', 'spirit_qi', 'fireflies', 'embers', 'meteors',
+    'sakura', 'snow', 'cyber_rain', 'aurora', 'mist'
+  ]);
   const VALID_DENSITY = new Set(['low', 'medium', 'high']);
   const VALID_COMPANION_PRESET = new Set([
     'lumina_chibi', 'kitsune_miko', 'astral_neko',
+    'gothic_tiger', 'gothic_dragon', 'gothic_imp', 'gothic_owl',
     'astro_cat', 'cyber_fox', 'cosmic_wisp', 'builder', 'custom'
   ]);
   const VALID_COMPANION_DOCK = new Set(['composer', 'corner']);
@@ -73,27 +99,112 @@
     'customPalette', 'customVideo', 'ambientFx', 'ambientDensity', 'composerAura',
     'typingSparks', 'companionEnabled', 'companionPreset', 'companionDock',
     'companionSize', 'companionQuips', 'companionCustom', 'companionChar', 'chatFont',
-    'chatFontSize', 'bubbleRadius', 'autoColorScheme', 'dayTheme', 'nightTheme', 'language'
+    'chatFontSize', 'bubbleRadius', 'autoColorScheme', 'dayTheme', 'nightTheme', 'language',
+    'userFrameStyle', 'userFrameColor', 'dragonTint', 'dragonHue',
+    'frameMiniPet', 'aiFrameStyle', 'aiFrameColor', 'inputFrameColor', 'companionSquad',
+    'aiWalkersEnabled', 'aiWalkerPack', 'aiWalkerCount',
+    'composerAuraStyle', 'typingSparkStyle', 'sendBurst', 'clickRipple', 'aiDonePulse'
   ];
 
   const CHECK_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`;
 
+  const VALID_USER_FRAMES = new Set(['theme', 'dragon', 'owl', 'cat', 'infernal', 'xianxia', 'gothic', 'cyber']);
+  const VALID_DRAGON_TINTS = new Set(['original', 'violet', 'ice', 'jade', 'gold', 'fire', 'crimson', 'silver', 'custom']);
+  const VALID_AI_FRAMES = new Set([
+    'hogwarts_cobble', 'forbidden_forest', 'gothic_graveyard', 'hogwarts_express',
+    'mini_battlefield', 'pixel_meadow', 'xianxia_clouds',
+    'clean', 'celestial_jade', 'gothic_arch', 'arcane_rune', 'gilded_scroll'
+  ]);
+  const VALID_AI_WALKER_PACKS = new Set(['mixed_party', 'retro_arcade', 'gothic_pixel']);
+  const VALID_AURA_STYLES = new Set(['breath', 'arcane_orbit', 'spell_shimmer', 'runic_pulse', 'ember_forge']);
+  const VALID_SPARK_STYLES = new Set(['sparks', 'magic_stars', 'runes', 'embers', 'sakura_petals']);
+
+  function sanitizeFrameColor(raw) {
+    const s = String(raw || '').trim();
+    if (!s || s === 'theme') return 'theme';
+    return /^#[0-9a-fA-F]{6}$/.test(s) ? s.toLowerCase() : 'theme';
+  }
+
+  function sanitizeCompanionSquad(raw) {
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    for (let i = 0; i < raw.length && out.length < 4; i++) {
+      const s = typeof raw[i] === 'string' ? raw[i].trim() : '';
+      if (s && VALID_COMPANION_PRESET.has(s) && s !== 'builder' && s !== 'custom') {
+        out.push(s);
+      }
+    }
+    return out;
+  }
+
   const INPUT_STYLES = {
-    'sync': {
-      label: 'Synced Ornament Frame',
-      desc: 'Follows the active theme borders & decorative SVG ornament'
+    'hogwarts_cobble': {
+      label: 'Hogwarts Stone Hall',
+      desc: 'Castle flagstones, burgundy-gold runner & floating candles on top edge'
     },
-    'double_gold': {
-      label: 'Amber Gold Double Border',
-      desc: 'Warm metallic double border with corner filigree'
+    'forbidden_forest': {
+      label: 'Forbidden Forest Moss',
+      desc: 'Ancient mossy woodland turf with glowing blue-violet magic mushrooms'
+    },
+    'gothic_graveyard': {
+      label: 'Gothic Iron Fence & Lanterns',
+      desc: 'Moonlit stone ledge with wrought-iron spires & pale lantern wisps'
+    },
+    'hogwarts_express': {
+      label: 'Platform 9¾ Brick Track',
+      desc: 'Red-brick platform trim, brass rail & timber railway tracks with steam'
+    },
+    'mini_battlefield': {
+      label: 'Mini Battlefield Fortress',
+      desc: 'Dark Gothic castle battlement ledge along the top edge for Chibi patrols'
+    },
+    'pixel_meadow': {
+      label: 'Pixel Meadow Strip',
+      desc: 'Vibrant pixel grass & wildflower turf along the top edge for Chibi pets'
+    },
+    'xianxia_clouds': {
+      label: 'Xianxia Cloud Terrace',
+      desc: 'Celestial jade rim crowned with a soft immortal mist ridge'
+    },
+    'dragon_forge': {
+      label: 'Dragon Forge Rim',
+      desc: 'Sculpted dark forged-iron border with riveted 4-corner brackets & open top edge'
+    },
+    'xianxia_jade': {
+      label: 'Xianxia Jade Rim',
+      desc: 'Luminous jade-and-silver etched frame with cloud corners & open top edge'
+    },
+    'sleek_glow': {
+      label: 'Sleek Luminous Rim',
+      desc: 'Clean gradient border with subtle bottom brackets — open top edge for your Chibi'
+    },
+    'subtle_filigree': {
+      label: 'Gothic 4-Corner Filigree',
+      desc: '4-corner etched gothic brackets & bottom gem, flat top edge'
     },
     'glass': {
       label: 'Translucent Crystal Glass',
-      desc: 'Lets more of your background artwork shine through'
+      desc: 'High transparency so your live wallpaper shines through'
+    },
+    'double_gold': {
+      label: 'Double Metallic Rim',
+      desc: 'Crisp double-layered metallic border without top stickers'
+    },
+    'neon_edge': {
+      label: 'Side Neon Edge',
+      desc: 'Glowing left & right vertical edge accents'
+    },
+    'spirit_rim': {
+      label: 'Spirit Gradient Rim',
+      desc: 'Tri-tone cyan, violet & silver luminous frame'
     },
     'minimal': {
       label: 'Minimal Clean',
-      desc: 'Sleek subtle border without top decorative stickers'
+      desc: 'Ultra-slim subtle border with minimal shadow'
+    },
+    'sync': {
+      label: 'Synced Ornament Frame',
+      desc: 'Follows the active theme borders'
     }
   };
 
@@ -268,13 +379,41 @@
     const nightTheme = resolveThemeKey(localStorage.getItem(STORAGE_NIGHT_THEME) || init.nightTheme, defaultNight);
     const language = sanitizeLanguage(localStorage.getItem(STORAGE_LANGUAGE) ?? init.language ?? 'en');
 
+    const rawUserFrame = String(localStorage.getItem(STORAGE_USER_FRAME_STYLE) ?? init.userFrameStyle ?? 'theme');
+    const userFrameStyle = VALID_USER_FRAMES.has(rawUserFrame) ? rawUserFrame : 'theme';
+    const userFrameColor = sanitizeFrameColor(localStorage.getItem(STORAGE_USER_FRAME_COLOR) ?? init.userFrameColor ?? 'theme');
+    const rawDragonTint = String(localStorage.getItem(STORAGE_DRAGON_TINT) ?? init.dragonTint ?? 'violet');
+    const dragonTint = VALID_DRAGON_TINTS.has(rawDragonTint) ? rawDragonTint : 'violet';
+    const dragonHue = clampInt(localStorage.getItem(STORAGE_DRAGON_HUE) ?? init.dragonHue, 0, 360, 0);
+    const frameMiniPet = readBool(STORAGE_FRAME_MINI_PET, init.frameMiniPet, true);
+    const rawAiFrame = String(localStorage.getItem(STORAGE_AI_FRAME_STYLE) ?? init.aiFrameStyle ?? 'clean');
+    const aiFrameStyle = VALID_AI_FRAMES.has(rawAiFrame) ? rawAiFrame : 'clean';
+    const aiFrameColor = sanitizeFrameColor(localStorage.getItem(STORAGE_AI_FRAME_COLOR) ?? init.aiFrameColor ?? 'theme');
+    const inputFrameColor = sanitizeFrameColor(localStorage.getItem(STORAGE_INPUT_FRAME_COLOR) ?? init.inputFrameColor ?? 'theme');
+    const companionSquad = sanitizeCompanionSquad(readJson(STORAGE_COMPANION_SQUAD, init.companionSquad));
+    const aiWalkersEnabled = readBool(STORAGE_AI_WALKERS_ENABLED, init.aiWalkersEnabled, true);
+    const rawPack = String(localStorage.getItem(STORAGE_AI_WALKER_PACK) ?? init.aiWalkerPack ?? 'mixed_party');
+    const aiWalkerPack = VALID_AI_WALKER_PACKS.has(rawPack) ? rawPack : 'mixed_party';
+    const aiWalkerCount = clampInt(localStorage.getItem(STORAGE_AI_WALKER_COUNT) ?? init.aiWalkerCount, 1, 5, 3);
+    const rawAuraStyle = String(localStorage.getItem(STORAGE_COMPOSER_AURA_STYLE) ?? init.composerAuraStyle ?? 'arcane_orbit');
+    const composerAuraStyle = VALID_AURA_STYLES.has(rawAuraStyle) ? rawAuraStyle : 'arcane_orbit';
+    const rawSparkStyle = String(localStorage.getItem(STORAGE_TYPING_SPARK_STYLE) ?? init.typingSparkStyle ?? 'magic_stars');
+    const typingSparkStyle = VALID_SPARK_STYLES.has(rawSparkStyle) ? rawSparkStyle : 'magic_stars';
+    const sendBurst = readBool(STORAGE_SEND_BURST, init.sendBurst, true);
+    const clickRipple = readBool(STORAGE_CLICK_RIPPLE, init.clickRipple, false);
+    const aiDonePulse = readBool(STORAGE_AI_DONE_PULSE, init.aiDonePulse, true);
+
     return {
       themeName, bubbleName, inputStyle, dimming, wpEnabled, customWp,
       userAvatar, agentAvatar, glassBlur, avatarSize, avatarRadius,
       customPalette, customVideo, ambientFx, ambientDensity, composerAura,
       typingSparks, companionEnabled, companionPreset, companionDock,
       companionSize, companionQuips, companionCustom, companionChar, chatFont,
-      chatFontSize, bubbleRadius, autoColorScheme, dayTheme, nightTheme, language
+      chatFontSize, bubbleRadius, autoColorScheme, dayTheme, nightTheme, language,
+      userFrameStyle, userFrameColor, dragonTint, dragonHue,
+      frameMiniPet, aiFrameStyle, aiFrameColor, inputFrameColor, companionSquad,
+      aiWalkersEnabled, aiWalkerPack, aiWalkerCount,
+      composerAuraStyle, typingSparkStyle, sendBurst, clickRipple, aiDonePulse
     };
   }
 
@@ -319,13 +458,35 @@
     const nightTheme = resolveThemeKey(raw.nightTheme, defaultNight);
     const language = sanitizeLanguage(raw.language);
 
+    const userFrameStyle = VALID_USER_FRAMES.has(raw.userFrameStyle) ? raw.userFrameStyle : 'theme';
+    const userFrameColor = sanitizeFrameColor(raw.userFrameColor);
+    const dragonTint = VALID_DRAGON_TINTS.has(raw.dragonTint) ? raw.dragonTint : 'violet';
+    const dragonHue = clampInt(raw.dragonHue, 0, 360, 0);
+    const frameMiniPet = raw.frameMiniPet !== undefined ? Boolean(raw.frameMiniPet) : true;
+    const aiFrameStyle = VALID_AI_FRAMES.has(raw.aiFrameStyle) ? raw.aiFrameStyle : 'clean';
+    const aiFrameColor = sanitizeFrameColor(raw.aiFrameColor);
+    const inputFrameColor = sanitizeFrameColor(raw.inputFrameColor);
+    const companionSquad = sanitizeCompanionSquad(raw.companionSquad);
+    const aiWalkersEnabled = raw.aiWalkersEnabled !== undefined ? Boolean(raw.aiWalkersEnabled) : true;
+    const aiWalkerPack = VALID_AI_WALKER_PACKS.has(raw.aiWalkerPack) ? raw.aiWalkerPack : 'mixed_party';
+    const aiWalkerCount = clampInt(raw.aiWalkerCount, 1, 5, 3);
+    const composerAuraStyle = VALID_AURA_STYLES.has(raw.composerAuraStyle) ? raw.composerAuraStyle : 'arcane_orbit';
+    const typingSparkStyle = VALID_SPARK_STYLES.has(raw.typingSparkStyle) ? raw.typingSparkStyle : 'magic_stars';
+    const sendBurst = raw.sendBurst !== undefined ? Boolean(raw.sendBurst) : true;
+    const clickRipple = Boolean(raw.clickRipple);
+    const aiDonePulse = raw.aiDonePulse !== undefined ? Boolean(raw.aiDonePulse) : true;
+
     return {
       themeName, bubbleName, inputStyle, dimming, wpEnabled, customWp,
       userAvatar, agentAvatar, glassBlur, avatarSize, avatarRadius,
       customPalette, customVideo, ambientFx, ambientDensity, composerAura,
       typingSparks, companionEnabled, companionPreset, companionDock,
       companionSize, companionQuips, companionCustom, companionChar, chatFont,
-      chatFontSize, bubbleRadius, autoColorScheme, dayTheme, nightTheme, language
+      chatFontSize, bubbleRadius, autoColorScheme, dayTheme, nightTheme, language,
+      userFrameStyle, userFrameColor, dragonTint, dragonHue,
+      frameMiniPet, aiFrameStyle, aiFrameColor, inputFrameColor, companionSquad,
+      aiWalkersEnabled, aiWalkerPack, aiWalkerCount,
+      composerAuraStyle, typingSparkStyle, sendBurst, clickRipple, aiDonePulse
     };
   }
 
@@ -352,6 +513,8 @@
     return '';
   }
 
+  const ASSET_REV = '9';
+
   function resolveAssetUrl(relPath) {
     if (!relPath || typeof relPath !== 'string') return '';
     const trimmed = relPath.trim().replace(/^\/+/, '');
@@ -367,7 +530,7 @@
     }
     const api = window.__AGY_MEDIA_API__;
     if (api && api.baseUrl && api.token) {
-      return `${api.baseUrl}/assets/${trimmed}?t=${encodeURIComponent(api.token)}`;
+      return `${api.baseUrl}/assets/${trimmed}?t=${encodeURIComponent(api.token)}&v=${ASSET_REV}`;
     }
     return '';
   }
@@ -578,6 +741,23 @@
       if (overrides.dayTheme !== undefined) localStorage.setItem(STORAGE_DAY_THEME, st.dayTheme);
       if (overrides.nightTheme !== undefined) localStorage.setItem(STORAGE_NIGHT_THEME, st.nightTheme);
       if (overrides.language !== undefined) localStorage.setItem(STORAGE_LANGUAGE, st.language);
+      if (overrides.userFrameStyle !== undefined) localStorage.setItem(STORAGE_USER_FRAME_STYLE, st.userFrameStyle);
+      if (overrides.userFrameColor !== undefined) localStorage.setItem(STORAGE_USER_FRAME_COLOR, st.userFrameColor);
+      if (overrides.dragonTint !== undefined) localStorage.setItem(STORAGE_DRAGON_TINT, st.dragonTint);
+      if (overrides.dragonHue !== undefined) localStorage.setItem(STORAGE_DRAGON_HUE, String(st.dragonHue));
+      if (overrides.frameMiniPet !== undefined) localStorage.setItem(STORAGE_FRAME_MINI_PET, String(st.frameMiniPet));
+      if (overrides.aiFrameStyle !== undefined) localStorage.setItem(STORAGE_AI_FRAME_STYLE, st.aiFrameStyle);
+      if (overrides.aiFrameColor !== undefined) localStorage.setItem(STORAGE_AI_FRAME_COLOR, st.aiFrameColor);
+      if (overrides.inputFrameColor !== undefined) localStorage.setItem(STORAGE_INPUT_FRAME_COLOR, st.inputFrameColor);
+      if (overrides.companionSquad !== undefined) localStorage.setItem(STORAGE_COMPANION_SQUAD, JSON.stringify(st.companionSquad));
+      if (overrides.aiWalkersEnabled !== undefined) localStorage.setItem(STORAGE_AI_WALKERS_ENABLED, String(st.aiWalkersEnabled));
+      if (overrides.aiWalkerPack !== undefined) localStorage.setItem(STORAGE_AI_WALKER_PACK, st.aiWalkerPack);
+      if (overrides.aiWalkerCount !== undefined) localStorage.setItem(STORAGE_AI_WALKER_COUNT, String(st.aiWalkerCount));
+      if (overrides.composerAuraStyle !== undefined) localStorage.setItem(STORAGE_COMPOSER_AURA_STYLE, st.composerAuraStyle);
+      if (overrides.typingSparkStyle !== undefined) localStorage.setItem(STORAGE_TYPING_SPARK_STYLE, st.typingSparkStyle);
+      if (overrides.sendBurst !== undefined) localStorage.setItem(STORAGE_SEND_BURST, String(st.sendBurst));
+      if (overrides.clickRipple !== undefined) localStorage.setItem(STORAGE_CLICK_RIPPLE, String(st.clickRipple));
+      if (overrides.aiDonePulse !== undefined) localStorage.setItem(STORAGE_AI_DONE_PULSE, String(st.aiDonePulse));
     } catch (e) {}
 
     if (window.agySaveThemeConfig) {
@@ -628,7 +808,19 @@
       autoColorScheme: false,
       dayTheme: defaultDay,
       nightTheme: defaultNight,
-      language: 'en'
+      language: 'en',
+      userFrameStyle: 'theme',
+      userFrameColor: 'theme',
+      dragonTint: 'violet',
+      dragonHue: 0,
+      frameMiniPet: true,
+      aiFrameStyle: 'clean',
+      aiFrameColor: 'theme',
+      inputFrameColor: 'theme',
+      companionSquad: [],
+      aiWalkersEnabled: true,
+      aiWalkerPack: 'mixed_party',
+      aiWalkerCount: 3
     });
   }
 
@@ -678,6 +870,8 @@
       bgLayers = mainTheme.pureBg || `radial-gradient(circle at 75% 30%, ${mainTheme.glow || 'rgba(56,189,248,0.2)'} 0%, transparent 60%), linear-gradient(160deg, rgba(${overlayRgb}, 0.96) 0%, #070910 100%)`;
     }
 
+    const hasLiveVideo = Boolean(st.wpEnabled && st.customVideo);
+
     const wpCss = st.wpEnabled ? `
       .agy-shell {
         background-image: ${bgLayers} !important;
@@ -703,6 +897,7 @@
         background-color: transparent !important;
         background-image: none !important;
       }
+      ${!hasLiveVideo ? `
       body[data-has-browser-hole="true"] .agy-shell[data-agy-hole-active="1"]::after {
         content: "";
         position: absolute;
@@ -716,6 +911,7 @@
         clip-path: var(--agy-hole-clip, none);
         will-change: transform;
       }
+      ` : ''}
       body[data-has-browser-hole="true"] .agy-shell[data-agy-hole-active="1"] > :not([data-has-browser-hole="true"]):not([data-browser-hole]:not([data-browser-hole="false"])):not(.settings-modal-container),
       body[data-has-browser-hole="true"] .agy-shell[data-agy-hole-active="1"] .browser-hole-opaque:not([data-has-browser-hole="true"]),
       body[data-has-browser-hole="true"] .agy-shell[data-agy-hole-active="1"] [data-pane-id]:not([data-has-browser-hole="true"]),
@@ -743,7 +939,8 @@
     const cornerFiligreeUrl = safeCssUrl(bubbleTheme.cornerSvg || defaultCornerSvg);
     const safeBubbleSticker = bubbleTheme.sticker ? safeCssUrl(bubbleTheme.sticker) : '';
 
-    const bubbleStickerCss = safeBubbleSticker ? (bubbleTheme.isOrnament ? `
+    const showBubbleSticker = st.userFrameStyle === 'theme' && safeBubbleSticker;
+    const bubbleStickerCss = showBubbleSticker ? (bubbleTheme.isOrnament ? `
       .group\\/user-input-step {
         padding-top: 18px !important;
       }
@@ -785,7 +982,7 @@
       .agy-user-bubble-frame::before { display: none !important; }
     `;
 
-    const showInputSticker = st.inputStyle !== 'minimal' && safeBubbleSticker;
+    const showInputSticker = st.inputStyle === 'sync' && !st.companionEnabled && safeBubbleSticker;
     const inputStickerCss = showInputSticker ? (bubbleTheme.isOrnament ? `
       .surface-composer {
         margin-top: 16px !important;
@@ -847,15 +1044,15 @@
 
     const inputCardBg =
       st.inputStyle === 'glass'
-        ? (bubbleTheme.inputGlassBg || 'rgba(20, 15, 13, 0.52)')
+        ? (mainTheme.inputGlassBg || bubbleTheme.inputGlassBg || 'rgba(20, 15, 13, 0.52)')
         : st.inputStyle === 'double_gold'
         ? 'linear-gradient(145deg, rgba(44, 28, 20, 0.90) 0%, rgba(24, 15, 12, 0.92) 100%)'
-        : (bubbleTheme.inputCardBg || 'rgba(28, 19, 16, 0.88)');
+        : (mainTheme.inputCardBg || bubbleTheme.inputCardBg || 'rgba(28, 19, 16, 0.88)');
 
     const inputOuterBorder =
       st.inputStyle === 'double_gold'
         ? 'linear-gradient(135deg, #f59e0b 0%, rgba(217, 119, 6, 0.35) 50%, #fbbf24 100%)'
-        : bubbleTheme.frameBg;
+        : (mainTheme.frameBg || bubbleTheme.frameBg);
 
     const sidebarBg = mainTheme.sidebarBg || 'rgba(14, 10, 8, 0.68)';
     const sidebarHoverBg = mainTheme.sidebarHoverBg || 'rgba(255, 255, 255, 0.08)';
@@ -950,7 +1147,9 @@
         padding: 12px 16px !important;
         box-shadow: ${isLight ? '0 4px 14px rgba(15, 23, 42, 0.08)' : '0 4px 14px rgba(0, 0, 0, 0.28)'} !important;
         box-sizing: border-box !important;
-        overflow: hidden !important;
+        position: relative !important;
+        overflow-x: clip !important;
+        overflow-y: visible !important;
       }
       .agy-shell [data-testid="agent-response"] .md-table-bleed,
       .agy-shell [data-testid="agent-response"] .md-table-host {
@@ -1055,7 +1254,7 @@
       }
     ` : '';
 
-    const useUnifiedGlass = Boolean(st.wpEnabled && wpUrl && mainTheme.unifiedGlass);
+    const useUnifiedGlass = Boolean(st.wpEnabled && wpUrl && mainTheme.unifiedGlass && !hasLiveVideo);
     if (useUnifiedGlass && typeof syncShellMetrics === 'function') {
       syncShellMetrics();
     }
@@ -1105,7 +1304,7 @@
     ` : '';
 
     const headerCss = mainTheme.headerBg ? `
-      ${useUnifiedGlass ? `
+      ${(useUnifiedGlass || hasLiveVideo) ? `
       .agy-shell {
         position: relative !important;
       }
@@ -1117,6 +1316,8 @@
         position: relative !important;
         z-index: 2 !important;
       }
+      ` : ''}
+      ${useUnifiedGlass ? `
       .agy-shell::before {
         content: "";
         position: absolute;
@@ -1209,32 +1410,143 @@
       ` : ''}
     `;
 
-    // Composer Living Aura: WCAG 2.3.1 compliant (>= 2.8s gentle cycle), compositor opacity/transform only, zero live blur
+    // Composer Living Aura: 5 GPU-safe styles (>= 2.8s gentle cycle), compositor-only, zero live blur
+    const auraStyle = st.composerAuraStyle || 'arcane_orbit';
+    const auraP = mainTheme.primary || '#fbbf24';
+    const auraS = mainTheme.secondary || '#38bdf8';
+    const auraGlow = mainTheme.glow || 'rgba(251,191,36,0.28)';
+    const auraGlow2 = mainTheme.secondaryGlow || auraGlow || 'rgba(56,189,248,0.22)';
+    const auraTargets = '.surface-composer[data-agy-working="1"] > .surface-composer-card, .surface-composer[data-agy-aura-preview="1"] > .surface-composer-card, .agy-aura-live-preview';
+    const auraAfterTargets = '.surface-composer[data-agy-working="1"] > .surface-composer-card::after, .surface-composer[data-agy-aura-preview="1"] > .surface-composer-card::after, .agy-aura-live-preview::after';
+    let auraVariantCss = `
+      ${auraAfterTargets} {
+        box-shadow: inset 0 0 0 1.5px ${auraP}, inset 0 0 18px ${auraGlow}, 0 0 14px ${auraGlow2};
+        opacity: 0.52;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        @keyframes agyComposerAuraPulse {
+          0%, 100% { opacity: 0.28; transform: scale(1); }
+          50% { opacity: 0.94; transform: scale(1.003); }
+        }
+        ${auraAfterTargets} {
+          will-change: opacity, transform;
+          animation: agyComposerAuraPulse 2.8s ease-in-out infinite;
+        }
+      }
+    `;
+    if (auraStyle === 'arcane_orbit') {
+      auraVariantCss = `
+        @property --agy-aura-angle {
+          syntax: "<angle>";
+          inherits: false;
+          initial-value: 0deg;
+        }
+        ${auraTargets} {
+          box-shadow: 0 0 18px ${auraGlow}, 0 0 26px ${auraGlow2} !important;
+        }
+        ${auraAfterTargets} {
+          inset: -1.5px;
+          padding: 2px;
+          background: conic-gradient(from var(--agy-aura-angle), transparent 0deg, ${auraP} 52deg, #ffffff 84deg, ${auraS} 126deg, transparent 196deg, ${auraP} 282deg, transparent 360deg);
+          -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+          -webkit-mask-composite: xor;
+          mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+          mask-composite: exclude;
+          opacity: 0.94;
+        }
+        @media (prefers-reduced-motion: no-preference) {
+          @keyframes agyAuraOrbitSpin {
+            0% { --agy-aura-angle: 0deg; }
+            100% { --agy-aura-angle: 360deg; }
+          }
+          ${auraAfterTargets} {
+            animation: agyAuraOrbitSpin 3.6s linear infinite;
+          }
+        }
+      `;
+    } else if (auraStyle === 'spell_shimmer') {
+      auraVariantCss = `
+        ${auraTargets} {
+          box-shadow: 0 0 16px ${auraGlow}, inset 0 0 10px ${auraGlow2} !important;
+        }
+        ${auraAfterTargets} {
+          inset: -1.5px;
+          padding: 2px;
+          background: linear-gradient(110deg, transparent 14%, ${auraP} 38%, #ffffff 50%, ${auraS} 62%, transparent 86%);
+          background-size: 260% 100%;
+          background-position: 200% 0%;
+          -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+          -webkit-mask-composite: xor;
+          mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+          mask-composite: exclude;
+          opacity: 0.92;
+        }
+        @media (prefers-reduced-motion: no-preference) {
+          @keyframes agyAuraShimmerSweep {
+            0% { background-position: 200% 0%; opacity: 0.72; }
+            50% { opacity: 1; }
+            100% { background-position: -100% 0%; opacity: 0.72; }
+          }
+          ${auraAfterTargets} {
+            animation: agyAuraShimmerSweep 3.2s ease-in-out infinite;
+          }
+        }
+      `;
+    } else if (auraStyle === 'runic_pulse') {
+      auraVariantCss = `
+        ${auraAfterTargets} {
+          box-shadow: inset 0 0 0 1.5px ${auraP}, inset 0 0 22px ${auraGlow}, 0 0 16px ${auraGlow};
+          opacity: 0.82;
+        }
+        @media (prefers-reduced-motion: no-preference) {
+          @keyframes agyAuraRunicShift {
+            0%, 100% {
+              box-shadow: inset 0 0 0 1.5px ${auraP}, inset 0 0 20px ${auraGlow}, 0 0 14px ${auraGlow};
+              opacity: 0.55;
+            }
+            50% {
+              box-shadow: inset 0 0 0 1.8px ${auraS}, inset 0 0 26px ${auraGlow2}, 0 0 22px ${auraGlow2};
+              opacity: 0.98;
+            }
+          }
+          ${auraAfterTargets} {
+            animation: agyAuraRunicShift 3.4s ease-in-out infinite;
+          }
+        }
+      `;
+    } else if (auraStyle === 'ember_forge') {
+      auraVariantCss = `
+        ${auraAfterTargets} {
+          background: linear-gradient(0deg, rgba(249, 115, 22, 0.24) 0%, rgba(251, 191, 36, 0.08) 38%, transparent 72%);
+          box-shadow: inset 0 -2px 14px rgba(249, 115, 22, 0.45), inset 0 0 0 1.5px rgba(251, 146, 60, 0.78), 0 4px 18px rgba(234, 88, 12, 0.34);
+          opacity: 0.65;
+        }
+        @media (prefers-reduced-motion: no-preference) {
+          @keyframes agyAuraEmberForge {
+            0%, 100% { opacity: 0.42; transform: scale(1); }
+            50% { opacity: 0.96; transform: scale(1.002); }
+          }
+          ${auraAfterTargets} {
+            will-change: opacity, transform;
+            animation: agyAuraEmberForge 3.0s ease-in-out infinite;
+          }
+        }
+      `;
+    }
     const composerAuraCss = st.composerAura ? `
-      .surface-composer[data-agy-working="1"] > .surface-composer-card {
+      ${auraTargets} {
         position: relative !important;
       }
-      .surface-composer[data-agy-working="1"] > .surface-composer-card::after {
+      ${auraAfterTargets} {
         content: "";
         position: absolute;
         inset: 0;
         border-radius: inherit;
         pointer-events: none;
-        z-index: 2;
-        box-shadow: inset 0 0 0 1.5px ${mainTheme.primary || '#fbbf24'}, inset 0 0 18px ${mainTheme.glow || 'rgba(251,191,36,0.28)'}, 0 0 14px ${mainTheme.secondaryGlow || mainTheme.glow || 'rgba(56,189,248,0.22)'};
-        opacity: 0.5;
+        z-index: 3;
         backdrop-filter: none !important;
       }
-      @media (prefers-reduced-motion: no-preference) {
-        @keyframes agyComposerAuraPulse {
-          0%, 100% { opacity: 0.28; transform: scale(1); }
-          50% { opacity: 0.92; transform: scale(1.003); }
-        }
-        .surface-composer[data-agy-working="1"] > .surface-composer-card::after {
-          will-change: opacity, transform;
-          animation: agyComposerAuraPulse 2.8s ease-in-out infinite;
-        }
-      }
+      ${auraVariantCss}
     ` : '';
 
     styleEl.textContent = `
@@ -1278,6 +1590,8 @@
       }
 
       .agy-user-bubble-frame {
+        min-width: 120px !important;
+        min-height: 42px !important;
         background: ${bubbleTheme.frameBg} !important;
         border-radius: ${frameRadiusPx}px !important;
         box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45), 0 0 12px ${bubbleTheme.glow} !important;
@@ -1376,6 +1690,9 @@
 
       ${bubbleStickerCss}
       ${inputStickerCss}
+      ${(_AGY.mod.frames && typeof _AGY.mod.frames.buildFramesCss === 'function')
+        ? _AGY.mod.frames.buildFramesCss(st, mainTheme, bubbleTheme, { frameRadiusPx, innerRadiusPx, isLight })
+        : ''}
 
       @media (max-width: 640px) {
         .agy-user-bubble-frame::before,
@@ -1417,6 +1734,9 @@
     if (_AGY.mod.companion && typeof _AGY.mod.companion.sync === 'function') {
       try { _AGY.mod.companion.sync(st, mainTheme); } catch (e) {}
     }
+    if (_AGY.mod.frames && typeof _AGY.mod.frames.syncAiWalkers === 'function') {
+      try { _AGY.mod.frames.syncAiWalkers(st); } catch (e) {}
+    }
     syncTriggerButtonLabels();
     if (_AGY.mod.studio && typeof _AGY.mod.studio.sync === 'function') {
       try { _AGY.mod.studio.sync(st); } catch (e) {}
@@ -1427,19 +1747,49 @@
     return st;
   }
 
+  let auraPreviewTimer = 0;
+
+  function triggerAuraPreview() {
+    const composer = document.querySelector('.surface-composer');
+    if (!composer) return false;
+    if (auraPreviewTimer) {
+      clearTimeout(auraPreviewTimer);
+      auraPreviewTimer = 0;
+    }
+    composer.dataset.agyAuraPreview = '1';
+    auraPreviewTimer = setTimeout(() => {
+      auraPreviewTimer = 0;
+      const cur = document.querySelector('.surface-composer');
+      if (cur && cur.dataset.agyAuraPreview) delete cur.dataset.agyAuraPreview;
+    }, 4000);
+    return true;
+  }
+
+  function previewFx(kind) {
+    if (kind === 'aura') return triggerAuraPreview();
+    if (_AGY.mod.fx && typeof _AGY.mod.fx.triggerPreview === 'function') {
+      return _AGY.mod.fx.triggerPreview(kind);
+    }
+    return false;
+  }
+
   function syncWorkingAttribute(stOverride) {
     const st = stOverride || getState();
     const composer = document.querySelector('.surface-composer');
     if (!composer) return;
-    if (!st.composerAura && !st.companionEnabled) {
+    if (!st.composerAura && !st.companionEnabled && !st.aiDonePulse) {
       if (composer.dataset.agyWorking) delete composer.dataset.agyWorking;
       return;
     }
+    const wasWorking = composer.dataset.agyWorking === '1';
     const working = Boolean(document.querySelector('[data-testid="input-cancel-button"], [data-testid="status-loading-spinner"]'));
     if (working) {
-      if (composer.dataset.agyWorking !== '1') composer.dataset.agyWorking = '1';
-    } else if (composer.dataset.agyWorking) {
+      if (!wasWorking) composer.dataset.agyWorking = '1';
+    } else if (wasWorking) {
       delete composer.dataset.agyWorking;
+      if (st.aiDonePulse && _AGY.mod.fx && typeof _AGY.mod.fx.triggerDonePulse === 'function') {
+        try { _AGY.mod.fx.triggerDonePulse(); } catch (e) {}
+      }
     }
   }
 
@@ -1510,6 +1860,9 @@
     if (_AGY.mod.companion && typeof _AGY.mod.companion.destroy === 'function') {
       try { _AGY.mod.companion.destroy(); } catch (e) {}
     }
+    if (_AGY.mod.frames && typeof _AGY.mod.frames.destroyAiWalkers === 'function') {
+      try { _AGY.mod.frames.destroyAiWalkers(); } catch (e) {}
+    }
     if (_AGY.mod.studio && typeof _AGY.mod.studio.destroy === 'function') {
       try { _AGY.mod.studio.destroy(); } catch (e) {}
     }
@@ -1532,9 +1885,14 @@
       delete el.dataset.agyScrollBound;
       el.classList.remove('agy-scrolled');
     });
-    document.querySelectorAll('[data-agy-working]').forEach((el) => {
+    document.querySelectorAll('[data-agy-working], [data-agy-aura-preview]').forEach((el) => {
       delete el.dataset.agyWorking;
+      delete el.dataset.agyAuraPreview;
     });
+    if (auraPreviewTimer) {
+      clearTimeout(auraPreviewTimer);
+      auraPreviewTimer = 0;
+    }
     const shell = document.querySelector('.agy-shell');
     if (shell) {
       delete shell.dataset.agyHoleActive;
@@ -1806,6 +2164,9 @@
     if (_AGY.mod.companion && typeof _AGY.mod.companion.notifyDomActivity === 'function') {
       try { _AGY.mod.companion.notifyDomActivity(); } catch (e) {}
     }
+    if (_AGY.mod.frames && typeof _AGY.mod.frames.syncAiWalkers === 'function') {
+      try { _AGY.mod.frames.syncAiWalkers(getState()); } catch (e) {}
+    }
   }
 
   function scheduleShellSync() {
@@ -1881,11 +2242,24 @@
   _AGY.deleteMediaFile = deleteMediaFile;
   _AGY.resolveMediaUrl = resolveMediaUrl;
   _AGY.resolveAssetUrl = resolveAssetUrl;
+  _AGY.ASSET_REV = ASSET_REV;
+  _AGY.previewFx = previewFx;
 
   window.__ANTIGRAVITY_APPLY_CUSTOM_THEME__ = applyTheme;
   window.__ANTIGRAVITY_REMOVE_CUSTOM_THEME__ = removeCustomTheme;
   window.__ANTIGRAVITY_OPEN_THEME_MODAL__ = openStudio;
   window.__ANTIGRAVITY_GET_THEME_STATE__ = getState;
+  window.__ANTIGRAVITY_PREVIEW_FX__ = previewFx;
+  window.__ANTIGRAVITY_PREVIEW_COMPANION__ = (mode) => {
+    if (_AGY.mod.companion && typeof _AGY.mod.companion.triggerPreview === 'function') {
+      _AGY.mod.companion.triggerPreview(mode);
+    }
+  };
+  window.__ANTIGRAVITY_COMPANION_STATE__ = () => (
+    _AGY.mod.companion && typeof _AGY.mod.companion.getState === 'function'
+      ? _AGY.mod.companion.getState()
+      : null
+  );
 
   function boot() {
     clearTitleBarTimers();

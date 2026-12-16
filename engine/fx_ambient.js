@@ -1,30 +1,51 @@
 (() => {
   if (typeof AGY !== 'object' || !AGY.mod) return;
+  if (typeof window.__AGY_FX_DESTROY__ === 'function') {
+    try { window.__AGY_FX_DESTROY__(); } catch (e) {}
+  }
+  const legacyCanvas = document.getElementById('agy-fx-canvas');
+  if (legacyCanvas) legacyCanvas.remove();
 
   const STYLE_ID = 'agy-fx-style';
-  const CANVAS_ID = 'agy-fx-canvas';
+  const CANVAS_ID = 'agy-fx-canvas-v2';
   const AURORA_ID = 'agy-fx-aurora';
+  const MIST_ID = 'agy-fx-mist';
   const VIDEO_ID = 'agy-bg-video';
   const PAUSE_BTN_ID = 'agy-fx-pause-btn';
 
-  const CANVAS_MODES = new Set(['stardust', 'sakura', 'snow', 'cyber_rain']);
+  const CANVAS_MODES = new Set([
+    'stardust', 'spirit_qi', 'fireflies', 'embers', 'meteors',
+    'sakura', 'snow', 'cyber_rain'
+  ]);
   const DENSITY_CAPS = { low: 24, medium: 45, high: 72 };
-  const MAX_SPARKS = 24;
+  const MAX_SPARKS = 56;
+  const MAX_RINGS = 12;
   const FRAME_MS = 33;
+  const RUNE_GLYPHS = ['✦', '✧', '⋆', 'ᛟ', 'ᚨ', 'ᚱ', '☽', '⊹', '❖'];
+  const VALID_SPARK_STYLES = new Set(['sparks', 'magic_stars', 'runes', 'embers', 'sakura_petals']);
 
   let ac = null, ro = null, rafId = 0, lastTs = 0, activeShell = null;
   let activeMode = 'off', activeDensity = 'medium', activeVideoName = '', activeVideoUrl = '';
-  let sparksEnabled = false, currentHoleClip = '', userPaused = false;
-  let canvasW = 0, canvasH = 0, canvasDpr = 1, activeSparkCount = 0;
+  let sparksEnabled = false, sparkStyle = 'magic_stars';
+  let sendBurstEnabled = true, clickRippleEnabled = false, aiDonePulseEnabled = true;
+  let lastSendBurstTs = 0, lastDonePulseTs = 0;
+  let currentHoleClip = '', userPaused = false;
+  let canvasW = 0, canvasH = 0, canvasDpr = 1, activeSparkCount = 0, activeRingCount = 0;
   let particles = [];
   let themeColors = {
     primary: '#fbbf24', secondary: '#38bdf8', isLight: false,
     modalBg: 'rgba(10, 15, 26, 0.94)', borderColor: 'rgba(56, 189, 248, 0.34)', uiTextColor: '#f1f5f9'
   };
 
-  // Pre-allocated spark ring pool avoids per-keystroke GC churn
+  // Pre-allocated ring-buffer pools avoid per-keystroke / per-click GC churn
   const sparkPool = Array.from({ length: MAX_SPARKS }, () => ({
-    active: false, x: 0, y: 0, vx: 0, vy: 0, life: 0, maxLife: 0.45, size: 2, color: '#fbbf24'
+    active: false, kind: 'sparks', x: 0, y: 0, vx: 0, vy: 0, gravity: 120,
+    life: 0, maxLife: 0.45, size: 2, rot: 0, vrot: 0, sway: 0, phase: 0,
+    glyph: '✦', color: '#fbbf24', color2: '#ffffff'
+  }));
+  const ringPool = Array.from({ length: MAX_RINGS }, () => ({
+    active: false, x: 0, y: 0, startR: 6, maxR: 44, life: 0, maxLife: 0.48,
+    color: '#fbbf24', color2: '#38bdf8', dual: true
   }));
 
   const isEffectivelyPaused = () => Boolean(userPaused || document.hidden);
@@ -69,6 +90,20 @@
       }
       @keyframes agyAuroraDriftA { 0%{transform:translate3d(-4%,-2%,0) scale(1);opacity:${op};} 100%{transform:translate3d(5%,6%,0) scale(1.08);opacity:0.44;} }
       @keyframes agyAuroraDriftB { 0%{transform:translate3d(4%,2%,0) scale(1.04);opacity:0.24;} 100%{transform:translate3d(-6%,-5%,0) scale(0.96);opacity:0.42;} }
+      #${MIST_ID} { position:absolute !important; inset:0; z-index:14 !important; pointer-events:none; overflow:hidden; clip-path:var(--agy-hole-clip, none); }
+      #${MIST_ID} .agy-mist-bank { position:absolute; width:150%; left:-25%; will-change:transform, opacity; }
+      #${MIST_ID} .agy-mist-a { bottom:-6%; height:54%; background:radial-gradient(ellipse 68% 60% at 32% 76%, rgba(226, 232, 240, 0.34) 0%, rgba(${pRgb}, 0.22) 44%, transparent 75%); }
+      #${MIST_ID} .agy-mist-b { bottom:4%; height:48%; background:radial-gradient(ellipse 66% 58% at 70% 80%, rgba(${sRgb}, 0.28) 0%, rgba(241, 245, 249, 0.16) 46%, transparent 76%); }
+      #${MIST_ID} .agy-mist-c { top:6%; width:145%; left:-22%; height:40%; background:radial-gradient(ellipse 62% 54% at 48% 45%, rgba(${pRgb}, 0.20) 0%, rgba(226, 232, 240, 0.10) 48%, transparent 74%); }
+      #${MIST_ID}[data-agy-paused="1"] .agy-mist-bank { animation-play-state:paused !important; }
+      @media (prefers-reduced-motion: no-preference) {
+        #${MIST_ID} .agy-mist-a { animation:agyMistDriftA 16s ease-in-out infinite alternate; }
+        #${MIST_ID} .agy-mist-b { animation:agyMistDriftB 21s ease-in-out infinite alternate; }
+        #${MIST_ID} .agy-mist-c { animation:agyMistDriftC 25s ease-in-out infinite alternate; }
+      }
+      @keyframes agyMistDriftA { 0%{transform:translate3d(-10%,0,0) scale(1);opacity:0.78;} 100%{transform:translate3d(10%,-4%,0) scale(1.06);opacity:0.98;} }
+      @keyframes agyMistDriftB { 0%{transform:translate3d(11%,-2%,0) scale(1.04);opacity:0.72;} 100%{transform:translate3d(-11%,3%,0) scale(0.98);opacity:0.94;} }
+      @keyframes agyMistDriftC { 0%{transform:translate3d(-8%,-2%,0) scale(1);opacity:0.55;} 100%{transform:translate3d(8%,3%,0) scale(1.05);opacity:0.82;} }
       #${CANVAS_ID} { position:absolute; inset:0; width:100%; height:100%; z-index:15; pointer-events:none; clip-path:var(--agy-hole-clip, none); }
       #${PAUSE_BTN_ID} { position:fixed; right:14px; bottom:14px; z-index:42; display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 10px; border-radius:999px; border:1px solid ${themeColors.borderColor}; background:${themeColors.modalBg}; color:${themeColors.uiTextColor}; font-size:11px; font-weight:500; line-height:1; cursor:pointer; opacity:0.76; transition:opacity 0.16s ease; }
       #${PAUSE_BTN_ID}:hover, #${PAUSE_BTN_ID}:focus-visible { opacity:1; outline:2px solid ${themeColors.primary}; outline-offset:2px; }
@@ -77,7 +112,7 @@
 
   function applyHoleToElements() {
     const val = currentHoleClip || '';
-    for (const id of [CANVAS_ID, AURORA_ID, VIDEO_ID]) {
+    for (const id of [CANVAS_ID, AURORA_ID, MIST_ID, VIDEO_ID]) {
       const el = document.getElementById(id);
       if (!el) continue;
       if (val) el.style.clipPath = val;
@@ -96,7 +131,16 @@
     canvas.height = Math.round(canvasH * canvasDpr);
   }
 
-  function seedParticle(p, mode, randomY) {
+  function clearCanvas() {
+    const canvas = document.getElementById(CANVAS_ID);
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(canvasDpr, 0, 0, canvasDpr, 0, 0);
+    ctx.clearRect(0, 0, canvasW, canvasH);
+  }
+
+  function seedParticle(p, mode, randomY, idx = 0, total = 1) {
     const w = canvasW || 1280, h = canvasH || 800;
     p.x = Math.random() * w;
     p.y = randomY ? Math.random() * h : -12;
@@ -105,6 +149,37 @@
     if (mode === 'stardust') {
       p.y = Math.random() * h; p.r = 1.1 + Math.random() * 2.1;
       p.vx = (Math.random() - 0.5) * 10; p.vy = -5 - Math.random() * 12; p.alpha = 0.25 + Math.random() * 0.5;
+    } else if (mode === 'spirit_qi') {
+      p.y = randomY ? Math.random() * h : h + 12;
+      p.r = 1.6 + Math.random() * 2.4; p.len = 16 + Math.random() * 26;
+      p.vx = (Math.random() - 0.5) * 14; p.vy = -22 - Math.random() * 28; p.alpha = 0.28 + Math.random() * 0.42;
+    } else if (mode === 'fireflies') {
+      p.y = Math.random() * h; p.r = 1.5 + Math.random() * 1.9;
+      p.vx = (Math.random() - 0.5) * 18; p.vy = (Math.random() - 0.5) * 14; p.alpha = 0.35 + Math.random() * 0.5;
+    } else if (mode === 'embers') {
+      const band = Math.random();
+      if (band < 0.36) p.x = Math.random() * w * 0.24;
+      else if (band < 0.72) p.x = w * 0.76 + Math.random() * w * 0.24;
+      else p.x = w * 0.24 + Math.random() * w * 0.52;
+      p.y = randomY ? Math.random() * h : h + 8 + Math.random() * 24;
+      p.r = 1.3 + Math.random() * 2.1; p.emberIdx = Math.floor(Math.random() * 4);
+      p.vx = (Math.random() - 0.5) * 18; p.vy = -24 - Math.random() * 34;
+      p.sway = 10 + Math.random() * 14; p.alpha = 0.45 + Math.random() * 0.45;
+    } else if (mode === 'meteors') {
+      if (typeof p.isMeteor !== 'boolean') p.isMeteor = (idx % 5 < 2);
+      if (p.isMeteor) {
+        p.x = randomY ? (w * 0.2 + Math.random() * w * 0.95) : (w * 0.2 + Math.random() * w * 0.95);
+        p.y = randomY ? Math.random() * h * 0.55 : -20 - Math.random() * 90;
+        const spd = 260 + Math.random() * 180;
+        p.vx = -spd * 0.84; p.vy = spd * 0.54;
+        p.dx = p.vx / spd; p.dy = p.vy / spd;
+        p.len = 115 + Math.random() * 105;
+        p.r = 1.6 + Math.random() * 1.2; p.alpha = 0.72 + Math.random() * 0.26;
+        p.wait = randomY ? (idx < total * 0.5 ? 0 : 0.2 + Math.random() * 1.4) : (0.15 + Math.random() * 1.1);
+      } else {
+        p.x = Math.random() * w; p.y = Math.random() * h * 0.85;
+        p.r = 1.1 + Math.random() * 1.4; p.alpha = 0.35 + Math.random() * 0.55;
+      }
     } else if (mode === 'sakura') {
       p.r = 4 + Math.random() * 4.2; p.vx = 14 + Math.random() * 20; p.vy = 22 + Math.random() * 24;
       p.rot = Math.random() * Math.PI * 2; p.vrot = (Math.random() - 0.5) * 2.2; p.alpha = 0.42 + Math.random() * 0.36;
@@ -122,50 +197,324 @@
     particles = new Array(target);
     for (let i = 0; i < target; i++) {
       const p = {};
-      seedParticle(p, activeMode, true);
+      seedParticle(p, activeMode, true, i, target);
       particles[i] = p;
     }
   }
 
-  function spawnTypingSparks(ev) {
-    if (!sparksEnabled || isEffectivelyPaused()) return;
-    const t = ev.target;
-    if (!t || !t.closest || !t.closest('.surface-composer')) return;
-    if (ev.key && ev.key.length > 1 && ev.key !== 'Enter' && ev.key !== 'Backspace') return;
-    const composer = t.closest('.surface-composer');
-    if (!composer || !activeShell) return;
+  function drawFourPointStar(ctx, x, y, r, rot) {
+    const inner = r * 0.32;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    ctx.beginPath();
+    ctx.moveTo(0, -r);
+    ctx.lineTo(inner, -inner);
+    ctx.lineTo(r, 0);
+    ctx.lineTo(inner, inner);
+    ctx.lineTo(0, r);
+    ctx.lineTo(-inner, inner);
+    ctx.lineTo(-r, 0);
+    ctx.lineTo(-inner, -inner);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function allocSparkSlot() {
+    for (let i = 0; i < MAX_SPARKS; i++) {
+      if (!sparkPool[i].active) return sparkPool[i];
+    }
+    let oldest = sparkPool[0];
+    let bestProgress = -1;
+    for (let i = 0; i < MAX_SPARKS; i++) {
+      const p = sparkPool[i];
+      const prog = p.maxLife > 0 ? p.life / p.maxLife : 1;
+      if (prog > bestProgress) { bestProgress = prog; oldest = p; }
+    }
+    return oldest;
+  }
+
+  function spawnRing(opts) {
+    for (let i = 0; i < MAX_RINGS; i++) {
+      const rg = ringPool[i];
+      if (!rg.active) {
+        rg.active = true;
+        rg.x = opts.x;
+        rg.y = opts.y;
+        rg.startR = opts.startR ?? 6;
+        rg.maxR = opts.maxR ?? 42;
+        rg.life = 0;
+        rg.maxLife = opts.maxLife ?? 0.48;
+        rg.color = opts.color || themeColors.primary;
+        rg.color2 = opts.color2 || themeColors.secondary;
+        rg.dual = opts.dual !== false;
+        activeRingCount++;
+        return;
+      }
+    }
+  }
+
+  function emitStyledBurst(cx, cy, spreadX, count, style, speedScale = 1, angleRange = null) {
+    const kind = VALID_SPARK_STYLES.has(style) ? style : 'magic_stars';
+    const emberPalette = ['#fb923c', '#fbbf24', '#f43f5e', '#fde68a'];
+    const sakuraPalette = ['#fbcfe8', '#f9a8d4', themeColors.primary];
+    const minAng = angleRange ? angleRange[0] : -Math.PI * 0.88;
+    const maxAng = angleRange ? angleRange[1] : -Math.PI * 0.12;
+    let spawned = 0;
+    for (let i = 0; i < count; i++) {
+      const sp = allocSparkSlot();
+      const wasActive = sp.active;
+      const ox = cx + (spreadX > 0 ? (Math.random() - 0.5) * spreadX : 0);
+      const oy = cy + (Math.random() - 0.5) * 6;
+      const angle = minAng + Math.random() * (maxAng - minAng);
+      let speed = (38 + Math.random() * 68) * speedScale;
+      sp.active = true;
+      sp.kind = kind;
+      sp.x = ox;
+      sp.y = oy;
+      sp.life = 0;
+      sp.rot = Math.random() * Math.PI * 2;
+      sp.vrot = (Math.random() - 0.5) * 7;
+      sp.phase = Math.random() * Math.PI * 2;
+      sp.sway = 0;
+      sp.glyph = '';
+      sp.color = Math.random() < 0.55 ? themeColors.primary : themeColors.secondary;
+      sp.color2 = '#ffffff';
+
+      if (kind === 'magic_stars') {
+        speed = (32 + Math.random() * 58) * speedScale;
+        sp.gravity = 24;
+        sp.maxLife = 0.48 + Math.random() * 0.28;
+        sp.size = 3.2 + Math.random() * 2.8;
+      } else if (kind === 'runes') {
+        speed = (24 + Math.random() * 34) * speedScale;
+        sp.gravity = -14;
+        sp.sway = 14 + Math.random() * 10;
+        sp.maxLife = 0.65 + Math.random() * 0.35;
+        sp.size = 9 + Math.random() * 4;
+        sp.glyph = RUNE_GLYPHS[Math.floor(Math.random() * RUNE_GLYPHS.length)];
+        sp.vrot = (Math.random() - 0.5) * 1.4;
+      } else if (kind === 'embers') {
+        speed = (34 + Math.random() * 48) * speedScale;
+        sp.gravity = -34;
+        sp.sway = 18 + Math.random() * 12;
+        sp.maxLife = 0.54 + Math.random() * 0.36;
+        sp.size = 1.9 + Math.random() * 1.6;
+        sp.color = emberPalette[Math.floor(Math.random() * emberPalette.length)];
+        sp.color2 = '#fef3c7';
+      } else if (kind === 'sakura_petals') {
+        speed = (22 + Math.random() * 38) * speedScale;
+        sp.gravity = 16;
+        sp.sway = 22 + Math.random() * 12;
+        sp.maxLife = 0.65 + Math.random() * 0.38;
+        sp.size = 3.2 + Math.random() * 2.2;
+        sp.color = sakuraPalette[Math.floor(Math.random() * sakuraPalette.length)];
+      } else {
+        sp.gravity = 128;
+        sp.maxLife = 0.36 + Math.random() * 0.24;
+        sp.size = 1.8 + Math.random() * 1.8;
+      }
+
+      sp.vx = Math.cos(angle) * speed;
+      sp.vy = Math.sin(angle) * speed;
+      if (!wasActive) activeSparkCount++;
+      spawned++;
+    }
+    if (spawned > 0) ensureRafRunning();
+  }
+
+  function getComposerAnchor() {
+    const shell = activeShell || document.querySelector('.agy-shell');
+    if (!shell) return null;
+    const sRect = shell.getBoundingClientRect();
+    const composer = document.querySelector('.surface-composer');
+    if (composer) {
+      const cRect = composer.getBoundingClientRect();
+      if (cRect.width > 10 && cRect.height > 10) {
+        return {
+          cx: (cRect.left - sRect.left) + cRect.width * 0.5,
+          cy: (cRect.top - sRect.top) + 4,
+          width: cRect.width,
+          sRect,
+          cRect
+        };
+      }
+    }
+    return {
+      cx: sRect.width * 0.5,
+      cy: Math.max(80, sRect.height - 96),
+      width: Math.min(480, sRect.width * 0.6),
+      sRect,
+      cRect: null
+    };
+  }
+
+  function getTypingOrigin(composer) {
     const sRect = activeShell.getBoundingClientRect();
     const cRect = composer.getBoundingClientRect();
-    let ox = cRect.left - sRect.left + 28 + Math.random() * Math.max(40, cRect.width - 56);
-    let oy = cRect.top - sRect.top + 8;
     try {
       const sel = window.getSelection && window.getSelection();
       if (sel && sel.rangeCount > 0) {
-        const r = sel.getRangeAt(0).getBoundingClientRect();
-        if (r && (r.left > 0 || r.top > 0)) { ox = r.left - sRect.left; oy = r.top - sRect.top + 4; }
+        const range = sel.getRangeAt(0);
+        let r = range.getBoundingClientRect();
+        if ((!r || (r.left === 0 && r.top === 0)) && typeof range.getClientRects === 'function') {
+          const rects = range.getClientRects();
+          if (rects && rects.length > 0) r = rects[0];
+        }
+        if (r && (r.left > 0 || r.top > 0) && r.left >= cRect.left - 8 && r.left <= cRect.right + 8) {
+          return {
+            x: r.left - sRect.left + 2,
+            y: r.top - sRect.top + Math.min(8, Math.max(2, r.height * 0.35))
+          };
+        }
       }
     } catch (e) {}
+    return {
+      x: cRect.left - sRect.left + 28 + Math.random() * Math.max(40, cRect.width - 56),
+      y: cRect.top - sRect.top + 8
+    };
+  }
 
-    let spawned = 0;
-    for (let i = 0; i < MAX_SPARKS && spawned < 3; i++) {
-      const sp = sparkPool[i];
-      if (sp.active) continue;
-      const angle = -Math.PI * (0.15 + Math.random() * 0.7);
-      const speed = 36 + Math.random() * 68;
-      sp.active = true; sp.x = ox; sp.y = oy;
-      sp.vx = Math.cos(angle) * speed; sp.vy = Math.sin(angle) * speed;
-      sp.life = 0; sp.maxLife = 0.34 + Math.random() * 0.22; sp.size = 1.6 + Math.random() * 1.8;
-      sp.color = Math.random() < 0.5 ? themeColors.primary : themeColors.secondary;
-      activeSparkCount++; spawned++;
+  function triggerSendBurst(force = false) {
+    if ((!sendBurstEnabled && !force) || isEffectivelyPaused()) return false;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (!force && now - lastSendBurstTs < 240) return false;
+    lastSendBurstTs = now;
+    if (!document.getElementById(CANVAS_ID)) return false;
+    const anchor = getComposerAnchor();
+    if (!anchor) return false;
+    emitStyledBurst(anchor.cx, anchor.cy, Math.min(340, anchor.width * 0.62), 16, sparkStyle, 1.28);
+    spawnRing({
+      x: anchor.cx,
+      y: anchor.cy,
+      startR: 10,
+      maxR: 58,
+      maxLife: 0.56,
+      color: themeColors.primary,
+      color2: themeColors.secondary,
+      dual: true
+    });
+    ensureRafRunning();
+    return true;
+  }
+
+  function triggerDonePulse(force = false) {
+    if ((!aiDonePulseEnabled && !force) || isEffectivelyPaused()) return false;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (!force && now - lastDonePulseTs < 360) return false;
+    lastDonePulseTs = now;
+    if (!document.getElementById(CANVAS_ID)) return false;
+    const anchor = getComposerAnchor();
+    if (!anchor) return false;
+    emitStyledBurst(anchor.cx, anchor.cy, Math.min(360, anchor.width * 0.68), 16, 'magic_stars', 1.12);
+    spawnRing({
+      x: anchor.cx,
+      y: anchor.cy,
+      startR: 12,
+      maxR: 54,
+      maxLife: 0.52,
+      color: themeColors.primary,
+      color2: '#fef08a',
+      dual: true
+    });
+    spawnRing({
+      x: anchor.cx,
+      y: anchor.cy,
+      startR: 6,
+      maxR: 84,
+      maxLife: 0.72,
+      color: themeColors.secondary,
+      color2: themeColors.primary,
+      dual: false
+    });
+    ensureRafRunning();
+    return true;
+  }
+
+  function spawnTypingSparks(ev) {
+    const t = ev.target;
+    if (!t || !t.closest || !t.closest('.surface-composer')) return;
+    if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
+      if (sendBurstEnabled && !isEffectivelyPaused()) triggerSendBurst();
+      return;
     }
-    if (spawned > 0) ensureRafRunning();
+    if (!sparksEnabled || isEffectivelyPaused()) return;
+    if (ev.key && ev.key.length > 1 && ev.key !== 'Backspace') return;
+    const composer = t.closest('.surface-composer');
+    if (!composer || !activeShell || !document.getElementById(CANVAS_ID)) return;
+    const origin = getTypingOrigin(composer);
+    emitStyledBurst(origin.x, origin.y, 10, 3, sparkStyle, 1);
+  }
+
+  function onDocumentClick(ev) {
+    if (!sendBurstEnabled || isEffectivelyPaused()) return;
+    const btn = ev.target && ev.target.closest ? ev.target.closest('.surface-composer button, .surface-composer [role="button"]') : null;
+    if (!btn) return;
+    if (btn.closest('[data-testid="input-cancel-button"]') || btn.dataset.testid === 'input-cancel-button') return;
+    const label = (btn.getAttribute('aria-label') || btn.textContent || '').trim();
+    const isSendBtn = btn.dataset.testid === 'input-send-button' || /\b(send|submit)\b|gửi/i.test(label);
+    if (isSendBtn) triggerSendBurst();
+  }
+
+  function onPointerDown(ev) {
+    if (!clickRippleEnabled || isEffectivelyPaused() || ev.button !== 0) return;
+    if (!activeShell || !document.getElementById(CANVAS_ID)) return;
+    if (ev.target && ev.target.closest && (ev.target.closest('dialog') || ev.target.closest(`#${PAUSE_BTN_ID}`))) return;
+    const sRect = activeShell.getBoundingClientRect();
+    if (ev.clientX < sRect.left || ev.clientX > sRect.right || ev.clientY < sRect.top || ev.clientY > sRect.bottom) return;
+    const x = ev.clientX - sRect.left;
+    const y = ev.clientY - sRect.top;
+    spawnRing({
+      x,
+      y,
+      startR: 6,
+      maxR: 40,
+      maxLife: 0.48,
+      color: themeColors.primary,
+      color2: themeColors.secondary,
+      dual: true
+    });
+    emitStyledBurst(x, y, 6, 4, 'magic_stars', 0.72, [-Math.PI, Math.PI]);
+    ensureRafRunning();
+  }
+
+  function triggerPreview(kind) {
+    const shell = activeShell || document.querySelector('.agy-shell');
+    if (!shell) return false;
+    activeShell = shell;
+    if (!document.getElementById(CANVAS_ID)) {
+      const canvas = document.createElement('canvas');
+      canvas.id = CANVAS_ID;
+      canvas.setAttribute('aria-hidden', 'true');
+      shell.appendChild(canvas);
+      resizeCanvas();
+    }
+    if (kind === 'send') return triggerSendBurst(true);
+    if (kind === 'done') return triggerDonePulse(true);
+    if (kind === 'ripple') {
+      const x = Math.max(80, canvasW * 0.5);
+      const y = Math.max(80, canvasH * 0.5);
+      spawnRing({ x, y, startR: 8, maxR: 48, maxLife: 0.52, color: themeColors.primary, color2: themeColors.secondary, dual: true });
+      emitStyledBurst(x, y, 10, 6, 'magic_stars', 0.85, [-Math.PI, Math.PI]);
+      ensureRafRunning();
+      return true;
+    }
+    const anchor = getComposerAnchor();
+    if (!anchor) return false;
+    emitStyledBurst(anchor.cx, anchor.cy, Math.min(260, anchor.width * 0.5), 10, sparkStyle, 1.08);
+    return true;
   }
 
   function stepFrame(ts) {
     rafId = 0;
     const canvas = document.getElementById(CANVAS_ID);
     const hasParticles = CANVAS_MODES.has(activeMode) && particles.length > 0;
-    if (!canvas || isEffectivelyPaused() || (!hasParticles && activeSparkCount <= 0)) return;
+    if (!canvas || isEffectivelyPaused()) return;
+    if (!hasParticles && activeSparkCount <= 0 && activeRingCount <= 0) {
+      clearCanvas();
+      return;
+    }
     if (lastTs && ts - lastTs < FRAME_MS) {
       rafId = requestAnimationFrame(stepFrame);
       return;
@@ -181,6 +530,7 @@
       const c1 = themeColors.primary, c2 = themeColors.secondary;
       const snowColor = themeColors.isLight ? '#94a3b8' : '#e2e8f0';
       const sakuraA = themeColors.isLight ? '#f472b6' : '#fbcfe8';
+      const emberColors = ['#fb923c', '#f59e0b', '#f43f5e', '#fde68a'];
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
         p.phase += dt * 1.6;
@@ -191,6 +541,95 @@
           ctx.globalAlpha = p.alpha * (0.55 + 0.45 * Math.sin(p.phase * 1.4));
           ctx.fillStyle = p.tint ? c2 : c1;
           ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+        } else if (activeMode === 'spirit_qi') {
+          const sway = Math.sin(p.phase * 1.1);
+          p.x += (p.vx + sway * 14) * dt; p.y += p.vy * dt;
+          if (p.y < -36) seedParticle(p, 'spirit_qi', false);
+          if (p.x < -12) p.x = canvasW + 12; else if (p.x > canvasW + 12) p.x = -12;
+          const col = p.tint ? c2 : c1;
+          ctx.globalAlpha = p.alpha * 0.42; ctx.strokeStyle = col; ctx.lineWidth = Math.max(1, p.r * 0.68);
+          ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - sway * 4, p.y + p.len); ctx.stroke();
+          ctx.globalAlpha = p.alpha * 0.92; ctx.fillStyle = col;
+          ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+        } else if (activeMode === 'fireflies') {
+          p.x += (p.vx + Math.sin(p.phase * 0.9) * 12) * dt;
+          p.y += (p.vy + Math.cos(p.phase * 0.7) * 10) * dt;
+          if (p.x < -16) p.x = canvasW + 16; else if (p.x > canvasW + 16) p.x = -16;
+          if (p.y < -16) p.y = canvasH + 16; else if (p.y > canvasH + 16) p.y = -16;
+          const pulse = 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(p.phase * 1.5));
+          ctx.globalAlpha = p.alpha * pulse * 0.24; ctx.fillStyle = p.tint ? c2 : c1;
+          ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 3.4, 0, Math.PI * 2); ctx.fill();
+          ctx.globalAlpha = p.alpha * pulse; ctx.fillStyle = '#fef9c3';
+          ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+        } else if (activeMode === 'embers') {
+          const driftX = p.vx + Math.sin(p.phase * 1.45) * (p.sway || 14);
+          p.x += driftX * dt; p.y += p.vy * dt;
+          if (p.y < -16) seedParticle(p, 'embers', false, i, particles.length);
+          if (p.x < -12) p.x = canvasW + 12; else if (p.x > canvasW + 12) p.x = -12;
+          const nx = p.x / (canvasW || 1280);
+          const centerDist = Math.abs(nx - 0.5) / 0.26;
+          const zoneMul = centerDist >= 1 ? 1 : (0.38 + 0.62 * centerDist * centerDist);
+          const rEff = p.r * (0.74 + 0.26 * Math.min(1, centerDist));
+          const topFade = Math.min(1, Math.max(0, p.y / (canvasH * 0.22)));
+          const botFade = Math.min(1, Math.max(0, (canvasH - p.y) / 60));
+          const flicker = 0.58 + 0.42 * Math.sin(p.phase * 2.8);
+          const a = p.alpha * zoneMul * topFade * botFade * flicker;
+          if (a <= 0.02) continue;
+
+          ctx.globalAlpha = a * 0.20;
+          ctx.fillStyle = p.emberIdx % 2 === 0 ? '#ea580c' : '#e11d48';
+          ctx.beginPath(); ctx.arc(p.x, p.y, rEff * 3.1, 0, Math.PI * 2); ctx.fill();
+
+          ctx.globalAlpha = a * 0.48;
+          ctx.strokeStyle = emberColors[p.emberIdx % emberColors.length];
+          ctx.lineWidth = Math.max(1, rEff * 0.85);
+          ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - driftX * 0.14, p.y - p.vy * 0.14); ctx.stroke();
+
+          ctx.globalAlpha = a * 0.92;
+          ctx.fillStyle = emberColors[p.emberIdx % emberColors.length];
+          ctx.beginPath(); ctx.arc(p.x, p.y, rEff, 0, Math.PI * 2); ctx.fill();
+
+          ctx.globalAlpha = a * 0.85;
+          ctx.fillStyle = '#fef3c7';
+          ctx.beginPath(); ctx.arc(p.x, p.y, rEff * 0.48, 0, Math.PI * 2); ctx.fill();
+        } else if (activeMode === 'meteors') {
+          if (p.isMeteor) {
+            if (p.wait > 0) { p.wait -= dt; continue; }
+            p.x += p.vx * dt; p.y += p.vy * dt;
+            if (p.y > canvasH * 0.92 || p.x < -140) { seedParticle(p, 'meteors', false, i, particles.length); continue; }
+            const tx = p.x - p.dx * p.len;
+            const ty = p.y - p.dy * p.len;
+            const accentCol = p.tint ? c2 : c1;
+            const outerGrad = ctx.createLinearGradient(p.x, p.y, tx, ty);
+            outerGrad.addColorStop(0, accentCol);
+            outerGrad.addColorStop(1, 'rgba(255,255,255,0)');
+            ctx.globalAlpha = p.alpha * 0.32; ctx.strokeStyle = outerGrad; ctx.lineWidth = p.r * 2.6;
+            ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(tx, ty); ctx.stroke();
+
+            const innerGrad = ctx.createLinearGradient(p.x, p.y, tx, ty);
+            innerGrad.addColorStop(0, '#ffffff');
+            innerGrad.addColorStop(0.35, accentCol);
+            innerGrad.addColorStop(1, 'rgba(255,255,255,0)');
+            ctx.globalAlpha = p.alpha; ctx.strokeStyle = innerGrad; ctx.lineWidth = p.r * 1.15;
+            ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(tx, ty); ctx.stroke();
+
+            ctx.globalAlpha = p.alpha * 0.34; ctx.fillStyle = accentCol;
+            ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 3.0, 0, Math.PI * 2); ctx.fill();
+            ctx.globalAlpha = p.alpha; ctx.fillStyle = '#ffffff';
+            ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 1.2, 0, Math.PI * 2); ctx.fill();
+          } else {
+            const starA = p.alpha * (0.35 + 0.65 * Math.abs(Math.sin(p.phase * 0.9)));
+            ctx.globalAlpha = starA;
+            ctx.fillStyle = p.tint ? c2 : '#e2e8f0';
+            ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+            if (p.r > 1.9) {
+              ctx.globalAlpha = starA * 0.65; ctx.strokeStyle = '#f8fafc'; ctx.lineWidth = 0.8;
+              ctx.beginPath();
+              ctx.moveTo(p.x - p.r * 2.1, p.y); ctx.lineTo(p.x + p.r * 2.1, p.y);
+              ctx.moveTo(p.x, p.y - p.r * 2.1); ctx.lineTo(p.x, p.y + p.r * 2.1);
+              ctx.stroke();
+            }
+          }
         } else if (activeMode === 'sakura') {
           p.x += (p.vx + Math.sin(p.phase) * 16) * dt; p.y += p.vy * dt; p.rot += p.vrot * dt;
           if (p.y > canvasH + 14 || p.x > canvasW + 18) { seedParticle(p, 'sakura', false); p.x = Math.random() * canvasW - 40; }
@@ -214,6 +653,36 @@
       }
     }
 
+    if (activeRingCount > 0) {
+      let aliveRings = 0;
+      for (let i = 0; i < MAX_RINGS; i++) {
+        const rg = ringPool[i];
+        if (!rg.active) continue;
+        rg.life += dt;
+        if (rg.life >= rg.maxLife) { rg.active = false; continue; }
+        aliveRings++;
+        const t = rg.life / rg.maxLife;
+        const ease = 1 - Math.pow(1 - t, 3);
+        const radius = rg.startR + (rg.maxR - rg.startR) * ease;
+        const alpha = (1 - t) * 0.82;
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = rg.color;
+        ctx.lineWidth = Math.max(0.8, 2.2 * (1 - t * 0.6));
+        ctx.beginPath();
+        ctx.arc(rg.x, rg.y, radius, 0, Math.PI * 2);
+        ctx.stroke();
+        if (rg.dual && radius > 10) {
+          ctx.globalAlpha = alpha * 0.55;
+          ctx.strokeStyle = rg.color2;
+          ctx.lineWidth = Math.max(0.6, 1.4 * (1 - t * 0.5));
+          ctx.beginPath();
+          ctx.arc(rg.x, rg.y, radius * 0.64, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+      activeRingCount = aliveRings;
+    }
+
     if (activeSparkCount > 0) {
       let alive = 0;
       for (let i = 0; i < MAX_SPARKS; i++) {
@@ -222,21 +691,101 @@
         sp.life += dt;
         if (sp.life >= sp.maxLife) { sp.active = false; continue; }
         alive++;
-        sp.x += sp.vx * dt; sp.y += sp.vy * dt; sp.vy += 120 * dt;
+        sp.phase += dt * 4.2;
+        sp.rot += sp.vrot * dt;
+        const swayX = sp.sway ? Math.sin(sp.phase) * sp.sway : 0;
+        sp.x += (sp.vx + swayX) * dt;
+        sp.y += sp.vy * dt;
+        sp.vy += sp.gravity * dt;
         const frac = 1 - sp.life / sp.maxLife;
-        ctx.globalAlpha = frac * 0.9; ctx.fillStyle = sp.color;
-        ctx.beginPath(); ctx.arc(sp.x, sp.y, sp.size * (0.4 + 0.6 * frac), 0, Math.PI * 2); ctx.fill();
+
+        if (sp.kind === 'magic_stars') {
+          const starR = sp.size * (0.45 + 0.65 * Math.sin(Math.min(1, sp.life / sp.maxLife * 3) * Math.PI * 0.5)) * (0.55 + 0.45 * frac);
+          ctx.globalAlpha = frac * 0.28;
+          ctx.fillStyle = sp.color;
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, starR * 1.45, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = frac * 0.94;
+          ctx.fillStyle = sp.color;
+          drawFourPointStar(ctx, sp.x, sp.y, starR, sp.rot);
+          ctx.globalAlpha = frac * 0.95;
+          ctx.fillStyle = '#ffffff';
+          drawFourPointStar(ctx, sp.x, sp.y, starR * 0.46, sp.rot);
+        } else if (sp.kind === 'runes') {
+          ctx.save();
+          ctx.translate(sp.x, sp.y);
+          ctx.rotate(sp.rot * 0.35);
+          ctx.font = `600 ${Math.round(sp.size)}px system-ui, sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.globalAlpha = frac * 0.32;
+          ctx.fillStyle = sp.color;
+          ctx.fillText(sp.glyph || '✦', 0, 0);
+          ctx.globalAlpha = frac * 0.92;
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(sp.glyph || '✦', 0, 0);
+          ctx.restore();
+        } else if (sp.kind === 'embers') {
+          const rEff = sp.size * (0.45 + 0.55 * frac);
+          const flicker = 0.68 + 0.32 * Math.sin(sp.phase * 2.4);
+          ctx.globalAlpha = frac * flicker * 0.25;
+          ctx.fillStyle = sp.color;
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, rEff * 2.4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = frac * flicker * 0.92;
+          ctx.fillStyle = sp.color;
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, rEff, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = frac * 0.9;
+          ctx.fillStyle = sp.color2;
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, rEff * 0.45, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (sp.kind === 'sakura_petals') {
+          ctx.save();
+          ctx.translate(sp.x, sp.y);
+          ctx.rotate(sp.rot);
+          ctx.scale(1, 0.56 + 0.44 * Math.abs(Math.cos(sp.phase * 0.8)));
+          ctx.globalAlpha = frac * 0.9;
+          ctx.fillStyle = sp.color;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, sp.size, sp.size * 0.56, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        } else {
+          const rEff = sp.size * (0.4 + 0.6 * frac);
+          ctx.globalAlpha = frac * 0.26;
+          ctx.fillStyle = sp.color;
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, rEff * 2.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = frac * 0.48;
+          ctx.strokeStyle = sp.color;
+          ctx.lineWidth = Math.max(1, rEff * 0.85);
+          ctx.beginPath();
+          ctx.moveTo(sp.x, sp.y);
+          ctx.lineTo(sp.x - sp.vx * 0.045, sp.y - sp.vy * 0.045);
+          ctx.stroke();
+          ctx.globalAlpha = frac * 0.95;
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, rEff * 0.72, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
       activeSparkCount = alive;
     }
 
     ctx.globalAlpha = 1;
-    if (hasParticles || activeSparkCount > 0) rafId = requestAnimationFrame(stepFrame);
+    if (hasParticles || activeSparkCount > 0 || activeRingCount > 0) rafId = requestAnimationFrame(stepFrame);
   }
 
   function ensureRafRunning() {
     if (rafId || isEffectivelyPaused()) return;
-    const needsLoop = (CANVAS_MODES.has(activeMode) && particles.length > 0) || activeSparkCount > 0;
+    const needsLoop = (CANVAS_MODES.has(activeMode) && particles.length > 0) || activeSparkCount > 0 || activeRingCount > 0;
     if (!needsLoop || !document.getElementById(CANVAS_ID)) return;
     lastTs = 0;
     rafId = requestAnimationFrame(stepFrame);
@@ -275,6 +824,10 @@
     if (aurora) {
       if (paused) aurora.dataset.agyPaused = '1'; else delete aurora.dataset.agyPaused;
     }
+    const mist = document.getElementById(MIST_ID);
+    if (mist) {
+      if (paused) mist.dataset.agyPaused = '1'; else delete mist.dataset.agyPaused;
+    }
     const video = document.getElementById(VIDEO_ID);
     if (video) {
       try { if (paused) video.pause(); else video.play().catch(() => {}); } catch (e) {}
@@ -288,6 +841,8 @@
     const sig = ac.signal;
     document.addEventListener('visibilitychange', syncPlaybackState, { signal: sig });
     document.addEventListener('keydown', spawnTypingSparks, { passive: true, signal: sig });
+    document.addEventListener('click', onDocumentClick, { passive: true, signal: sig });
+    document.addEventListener('pointerdown', onPointerDown, { passive: true, signal: sig });
     try {
       const mq = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
       if (mq) {
@@ -328,10 +883,14 @@
 
   function sync(st, theme, shell) {
     const s = st || {};
-    const mode = typeof s.ambientFx === 'string' && (CANVAS_MODES.has(s.ambientFx) || s.ambientFx === 'aurora') ? s.ambientFx : 'off';
+    const mode = typeof s.ambientFx === 'string' && (CANVAS_MODES.has(s.ambientFx) || s.ambientFx === 'aurora' || s.ambientFx === 'mist') ? s.ambientFx : 'off';
     const wantVideo = Boolean(s.customVideo);
     const wantSparks = Boolean(s.typingSparks);
-    if (mode === 'off' && !wantVideo && !wantSparks) { destroy(); return; }
+    const wantSendBurst = s.sendBurst !== undefined ? Boolean(s.sendBurst) : true;
+    const wantClickRipple = Boolean(s.clickRipple);
+    const wantDonePulse = s.aiDonePulse !== undefined ? Boolean(s.aiDonePulse) : true;
+    const wantInteractive = wantSparks || wantSendBurst || wantClickRipple || wantDonePulse;
+    if (mode === 'off' && !wantVideo && !wantInteractive) { destroy(); return; }
 
     const host = shell || document.querySelector('.agy-shell');
     if (!host) return;
@@ -353,7 +912,12 @@
 
     const density = DENSITY_CAPS[s.ambientDensity] ? s.ambientDensity : 'medium';
     const modeChanged = mode !== activeMode || density !== activeDensity;
-    activeMode = mode; activeDensity = density; sparksEnabled = wantSparks;
+    activeMode = mode; activeDensity = density;
+    sparksEnabled = wantSparks;
+    sparkStyle = VALID_SPARK_STYLES.has(s.typingSparkStyle) ? s.typingSparkStyle : 'magic_stars';
+    sendBurstEnabled = wantSendBurst;
+    clickRippleEnabled = wantClickRipple;
+    aiDonePulseEnabled = wantDonePulse;
 
     mountVideo(s, host);
 
@@ -369,17 +933,43 @@
       if (aurora.parentNode !== host) host.appendChild(aurora);
     } else if (aurora) { aurora.remove(); }
 
-    const needCanvas = CANVAS_MODES.has(mode) || wantSparks;
+    let mist = document.getElementById(MIST_ID);
+    if (mode === 'mist') {
+      if (!mist || mist.children.length < 3) {
+        if (mist) mist.remove();
+        mist = document.createElement('div');
+        mist.id = MIST_ID; mist.setAttribute('aria-hidden', 'true');
+        const mA = document.createElement('span'); mA.className = 'agy-mist-bank agy-mist-a';
+        const mB = document.createElement('span'); mB.className = 'agy-mist-bank agy-mist-b';
+        const mC = document.createElement('span'); mC.className = 'agy-mist-bank agy-mist-c';
+        mist.appendChild(mA); mist.appendChild(mB); mist.appendChild(mC);
+      }
+      if (mist.parentNode !== host) host.appendChild(mist);
+    } else if (mist) { mist.remove(); }
+
+    const legacyCanvasEl = document.getElementById('agy-fx-canvas');
+    if (legacyCanvasEl) legacyCanvasEl.remove();
+
+    const needCanvas = CANVAS_MODES.has(mode) || wantInteractive;
     let canvas = document.getElementById(CANVAS_ID);
     if (needCanvas) {
       if (!canvas) {
         canvas = document.createElement('canvas');
         canvas.id = CANVAS_ID; canvas.setAttribute('aria-hidden', 'true');
       }
+      canvas.dataset.agyFxMode = mode;
       if (canvas.parentNode !== host) host.appendChild(canvas);
       if (!ro && typeof ResizeObserver !== 'undefined') { ro = new ResizeObserver(resizeCanvas); ro.observe(host); }
       resizeCanvas();
-      if (modeChanged || (CANVAS_MODES.has(mode) && particles.length === 0)) rebuildParticles();
+      if (!CANVAS_MODES.has(mode)) {
+        particles = [];
+        if (activeSparkCount <= 0 && activeRingCount <= 0) {
+          stopRaf();
+          clearCanvas();
+        }
+      } else if (modeChanged || particles.length === 0) {
+        rebuildParticles();
+      }
     } else {
       stopRaf(); particles = [];
       if (canvas) canvas.remove();
@@ -406,6 +996,7 @@
       paused: isEffectivelyPaused(),
       hasCanvas: Boolean(document.getElementById(CANVAS_ID)),
       hasAurora: Boolean(document.getElementById(AURORA_ID)),
+      hasMist: Boolean(document.getElementById(MIST_ID)),
       hasVideo: Boolean(document.getElementById(VIDEO_ID))
     };
   }
@@ -414,14 +1005,21 @@
     stopRaf();
     if (ro) { try { ro.disconnect(); } catch (e) {} ro = null; }
     if (ac) { try { ac.abort(); } catch (e) {} ac = null; }
-    particles = []; activeSparkCount = 0;
+    particles = []; activeSparkCount = 0; activeRingCount = 0;
     for (let i = 0; i < MAX_SPARKS; i++) sparkPool[i].active = false;
-    activeMode = 'off'; activeVideoName = ''; activeVideoUrl = ''; sparksEnabled = false; activeShell = null;
-    for (const id of [CANVAS_ID, AURORA_ID, VIDEO_ID, PAUSE_BTN_ID, STYLE_ID]) {
+    for (let i = 0; i < MAX_RINGS; i++) ringPool[i].active = false;
+    activeMode = 'off'; activeVideoName = ''; activeVideoUrl = '';
+    sparksEnabled = false; sendBurstEnabled = true; clickRippleEnabled = false; aiDonePulseEnabled = true;
+    activeShell = null;
+    for (const id of [CANVAS_ID, 'agy-fx-canvas', AURORA_ID, MIST_ID, VIDEO_ID, PAUSE_BTN_ID, STYLE_ID]) {
       const el = document.getElementById(id);
       if (el) el.remove();
     }
+    if (window.__AGY_FX_DESTROY__ === destroy) {
+      window.__AGY_FX_DESTROY__ = null;
+    }
   }
 
-  AGY.mod.fx = { sync, syncHole, setPaused, getStatus, destroy };
+  window.__AGY_FX_DESTROY__ = destroy;
+  AGY.mod.fx = { sync, syncHole, setPaused, getStatus, triggerDonePulse, triggerSendBurst, triggerPreview, destroy };
 })();

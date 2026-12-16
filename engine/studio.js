@@ -5,9 +5,17 @@
   const STYLE_ID = 'agy-studio-style';
   const HINT_STORAGE_KEY = 'agy_studio_hint_dismissed_v4';
 
-  const AMBIENT_MODES = ['off', 'stardust', 'sakura', 'snow', 'cyber_rain', 'aurora'];
+  const AMBIENT_MODES = [
+    'off', 'stardust', 'spirit_qi', 'fireflies', 'embers', 'meteors',
+    'sakura', 'snow', 'cyber_rain', 'aurora', 'mist'
+  ];
   const DENSITY_MODES = ['low', 'medium', 'high'];
-  const ANIME_COMPANION_PRESETS = ['lumina_chibi', 'kitsune_miko', 'astral_neko'];
+  const AURA_STYLES = ['breath', 'arcane_orbit', 'spell_shimmer', 'runic_pulse', 'ember_forge'];
+  const SPARK_STYLES = ['sparks', 'magic_stars', 'runes', 'embers', 'sakura_petals'];
+  const ANIME_COMPANION_PRESETS = [
+    'lumina_chibi', 'kitsune_miko', 'astral_neko',
+    'gothic_tiger', 'gothic_dragon', 'gothic_imp', 'gothic_owl'
+  ];
   const SVG_COMPANION_PRESETS = ['astro_cat', 'cyber_fox', 'cosmic_wisp', 'builder', 'custom'];
 
   const FONT_PRESETS = [
@@ -451,7 +459,7 @@
     tabsEl.setAttribute('aria-label', t('studio.sectionsAria'));
     tabsEl.style.background = c.tabTrack;
     tabsEl.style.border = `1px solid ${c.border}`;
-    const fxActive = st.ambientFx !== 'off' || st.composerAura || st.typingSparks;
+    const fxActive = st.ambientFx !== 'off' || st.composerAura || st.typingSparks || st.sendBurst || st.clickRipple || st.aiDonePulse;
     const compActive = Boolean(st.companionEnabled);
     const tabs = [
       { id: 'appearance', label: t('studio.tab.appearance'), dot: false },
@@ -593,73 +601,268 @@
       </div>
 
       <div style="margin-bottom:20px;">
-        <div style="font-size:14.5px;font-weight:600;color:${c.heading};margin-bottom:3px;">${esc(t('app.bubbleTitle'))}</div>
-        <div style="font-size:12px;color:${c.muted};margin-bottom:10px;">${esc(t('app.bubbleDesc'))}</div>
-        <div class="agy-grid-2">
-          ${keys.map((name) => {
-            const th = THEMES[name] || {};
-            const safeName = esc(name);
-            const isSel = name === st.bubbleName;
-            const sTop = th.isOrnament ? Math.round((th.stickerTop || 0) * 0.85) : Math.round((th.stickerTop || 0) * 0.74);
-            const sW = Math.round((th.stickerW || 0) * 0.78);
-            const sH = th.isOrnament ? Math.round((th.stickerH || 0) * 0.8) : Math.round((th.stickerH || 0) * 0.78);
-            return `
-              <div class="agy-bubble-card" data-name="${safeName}" style="position:relative;border-radius:12px;border:${isSel ? c.cardSelBorder : '1px solid ' + c.border};background:${isSel ? c.cardSelBg : c.cardBg};padding:20px 16px 12px 16px;cursor:pointer;display:flex;flex-direction:column;justify-content:space-between;min-height:102px;">
-                <div style="display:flex;justify-content:center;align-items:center;width:100%;margin:4px 0 10px 0;">
-                  <div style="position:relative;width:186px;height:42px;padding:1.2px;border-radius:${th.isScroll ? '6px' : '12px'};background:${th.frameBg};box-shadow:0 4px 12px rgba(0,0,0,0.35),0 0 8px ${th.glow};">
-                    <div style="position:relative;width:100%;height:100%;background:${th.bg};border:${th.innerBorder || '1px solid ' + th.borderColor};border-radius:${th.isScroll ? '4px' : '11px'};display:flex;align-items:center;padding:0 14px;">
-                      ${th.sticker ? `<div style="position:absolute;top:${sTop}px;right:8px;width:${sW}px;height:${sH}px;background-image:url('${safeUrl(th.sticker)}');background-size:contain;background-position:${th.isOrnament ? 'center' : 'bottom center'};background-repeat:no-repeat;pointer-events:none;"></div>` : ''}
-                      <span style="font-size:13px;font-weight:500;color:${th.textColor};">${esc(t('app.bubblePreview'))}</span>
+        <div style="font-size:14.5px;font-weight:600;color:${c.heading};margin-bottom:3px;">${esc(t('frame.user.title'))}</div>
+        <div style="font-size:12px;color:${c.muted};margin-bottom:10px;">${esc(t('frame.user.desc'))}</div>
+        ${(() => {
+          const fm = AGY.mod.frames || {};
+          const uStyles = fm.USER_FRAME_STYLES || ['dragon', 'owl', 'cat', 'infernal', 'xianxia', 'gothic', 'cyber', 'theme'];
+          const aiStyles = fm.AI_FRAME_STYLES || [
+            'hogwarts_cobble', 'forbidden_forest', 'gothic_graveyard', 'hogwarts_express',
+            'mini_battlefield', 'pixel_meadow', 'xianxia_clouds',
+            'gothic_arch', 'celestial_jade', 'arcane_rune', 'gilded_scroll', 'clean'
+          ];
+          const aiWalkerPacks = fm.AI_WALKER_PACKS || ['mixed_party', 'retro_arcade', 'gothic_pixel'];
+          const inStyles = fm.INPUT_FRAME_STYLES || Object.keys(inputStyles);
+          const colorPresets = fm.FRAME_COLOR_PRESETS || [];
+          const dragonPresets = fm.DRAGON_TINT_PRESETS || {};
+          const tintStyle = ['dragon', 'owl', 'cat'].includes(st.userFrameStyle) ? st.userFrameStyle : 'dragon';
+          const dragonInfo = typeof fm.getDragonTintInfo === 'function'
+            ? fm.getDragonTintInfo(st, tintStyle)
+            : { key: 'violet', hex: '#a78bfa', hue: 0, filterCss: '' };
+          const resolveHex = (val, fb) => (typeof fm.resolveAccentHex === 'function' ? fm.resolveAccentHex(val, fb) : (val && val !== 'theme' ? val : fb));
+          const uAccent = resolveHex(st.userFrameColor, ['dragon', 'owl', 'cat'].includes(st.userFrameStyle) ? dragonInfo.hex : theme.primary);
+          const aiAccent = resolveHex(st.aiFrameColor, theme.secondary || theme.primary);
+          const inAccent = resolveHex(st.inputFrameColor, st.inputStyle === 'double_gold' ? '#f59e0b' : theme.primary);
+
+          const renderSwatches = (targetKey, activeVal, resolvedHex) => `
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:10px;padding:8px 12px;border-radius:10px;border:1px solid ${c.border};background:${c.cardBg};">
+              <span style="font-size:11.5px;font-weight:600;color:${c.muted};margin-right:2px;">${esc(t('frame.color.label'))}</span>
+              <button type="button" class="agy-frame-color-btn agy-btn" data-target="${esc(targetKey)}" data-color="theme" style="padding:3px 9px;font-size:11px;background:${activeVal === 'theme' ? c.primary : c.btnBg};color:${activeVal === 'theme' ? '#090d16' : c.text};border:1px solid ${activeVal === 'theme' ? c.primary : c.border};font-weight:${activeVal === 'theme' ? '600' : '500'};">${esc(t('frame.color.theme'))}</button>
+              ${colorPresets.filter((p) => p.key !== 'theme').map((p) => {
+                const isAct = String(activeVal || '').toLowerCase() === p.hex.toLowerCase();
+                return `<button type="button" class="agy-frame-color-btn" data-target="${esc(targetKey)}" data-color="${esc(p.hex)}" title="${esc(p.hex)}" style="width:20px;height:20px;border-radius:9999px;background:${esc(p.hex)};border:${isAct ? '2.5px solid #ffffff' : '1.5px solid rgba(255,255,255,0.28)'};box-shadow:${isAct ? '0 0 0 2px ' + esc(p.hex) : 'none'};cursor:pointer;padding:0;"></button>`;
+              }).join('')}
+              <input type="color" class="agy-frame-color-picker" data-target="${esc(targetKey)}" value="${esc(resolvedHex)}" title="${esc(t('frame.color.custom'))}" style="width:24px;height:22px;padding:0;border:1px solid ${c.border};border-radius:6px;background:transparent;cursor:pointer;" />
+            </div>
+          `;
+
+          const getCrest = (k) => (typeof fm.getFrameAsset === 'function' ? fm.getFrameAsset(k) : '');
+
+          const userCardsHtml = `
+            <div class="agy-grid-2">
+              ${uStyles.map((key) => {
+                const isSel = key === st.userFrameStyle;
+                const bTh = THEMES[st.bubbleName] || theme;
+                const crestMap = { dragon: 'dragon/head', owl: 'owl/head', cat: 'cat/head', infernal: 'infernal/head', xianxia: 'xianxia/crest', gothic: 'gothic/crest' };
+                const miniMap = { dragon: 'dragon/mini', owl: 'owl/mini', cat: 'cat/mini', infernal: 'infernal/mini' };
+                const crestUrl = crestMap[key] ? getCrest(crestMap[key]) : '';
+                const miniUrl = miniMap[key] ? getCrest(miniMap[key]) : '';
+                const isTintableCard = key === 'dragon' || key === 'owl' || key === 'cat';
+                const cardTintInfo = isTintableCard && typeof fm.getDragonTintInfo === 'function'
+                  ? fm.getDragonTintInfo(st, key)
+                  : dragonInfo;
+                const pCol = resolveHex(st.userFrameColor, isTintableCard ? cardTintInfo.hex : (key === 'infernal' ? '#f97316' : (key === 'xianxia' ? '#5eead4' : '#a78bfa')));
+                const outerBg = key === 'theme' ? bTh.frameBg : (key === 'cyber' ? `linear-gradient(135deg,${pCol},${theme.secondary || '#a78bfa'})` : `linear-gradient(135deg,${pCol},rgba(148,163,184,0.45),${pCol})`);
+                const innerBg = key === 'theme' ? bTh.bg : 'linear-gradient(155deg, rgba(11,13,28,0.94), rgba(7,8,18,0.97))';
+                const lbl = t(`frame.user.${key}.label`);
+                const dsc = t(`frame.user.${key}.desc`);
+                return `
+                  <div class="agy-user-frame-card" data-uframe="${esc(key)}" style="border-radius:12px;border:${isSel ? c.cardSelBorder : '1px solid ' + c.border};background:${isSel ? c.cardSelBg : c.cardBg};padding:14px 14px 12px 14px;cursor:pointer;display:flex;flex-direction:column;gap:10px;">
+                    <div style="display:flex;justify-content:center;align-items:center;padding:8px 0 2px 6px;">
+                      <div style="position:relative;width:194px;height:40px;padding:1.6px;border-radius:${key === 'cyber' ? '8px' : '11px'};background:${outerBg};box-shadow:0 4px 14px rgba(0,0,0,0.45);">
+                        ${crestUrl ? `<img src="${safeUrl(crestUrl)}" alt="" style="position:absolute;top:-14px;left:-14px;width:46px;height:46px;object-fit:contain;pointer-events:none;z-index:2;${isTintableCard ? `filter:${cardTintInfo.filterCss};` : ''}" />` : ''}
+                        ${miniUrl && st.frameMiniPet !== false ? `<img src="${safeUrl(miniUrl)}" alt="" style="position:absolute;top:-18px;right:8px;width:26px;height:26px;object-fit:contain;pointer-events:none;z-index:2;${isTintableCard ? `filter:${cardTintInfo.filterCss};` : ''}" />` : ''}
+                        <div style="width:100%;height:100%;background:${innerBg};border-radius:${key === 'cyber' ? '6.5px' : '9.5px'};display:flex;align-items:center;padding:0 12px 0 ${crestUrl ? '26px' : '12px'};border:1px solid rgba(255,255,255,0.12);">
+                          <span style="font-size:12.5px;font-weight:500;color:${key === 'theme' ? bTh.textColor : '#f8fafc'};">${esc(t('app.bubblePreview'))}</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                      <div>
+                        <div style="font-size:13px;font-weight:600;color:${c.text};">${esc(lbl)}</div>
+                        <div style="font-size:11.5px;color:${c.muted};">${esc(dsc)}</div>
+                      </div>
+                      <div class="agy-card-check-slot" style="color:${c.primary};flex-shrink:0;">${isSel ? checkSvg : ''}</div>
                     </div>
                   </div>
-                </div>
-                <div style="display:flex;justify-content:space-between;align-items:center;">
-                  <span style="font-size:13px;font-weight:500;color:${c.text};">${safeName}</span>
-                  <div class="agy-card-check-slot" style="color:${c.primary};">${isSel ? checkSvg : ''}</div>
-                </div>
+                `;
+              }).join('')}
+            </div>
+            ${renderSwatches('userFrameColor', st.userFrameColor, uAccent)}
+            ${(st.userFrameStyle === 'dragon' || st.userFrameStyle === 'owl' || st.userFrameStyle === 'cat' || st.userFrameStyle === 'infernal') ? `
+              <div style="margin-top:8px;padding:10px 12px;border-radius:10px;border:1px solid ${c.accentBorder};background:${c.cardBg};display:flex;flex-direction:column;gap:8px;">
+                ${(st.userFrameStyle === 'dragon' || st.userFrameStyle === 'owl' || st.userFrameStyle === 'cat') ? `
+                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <span style="font-size:11.5px;font-weight:600;color:${c.heading};margin-right:2px;">${esc(t('frame.dragon.title'))}</span>
+                    ${Object.entries(dragonPresets).map(([dKey, dCfg]) => {
+                      const isD = st.dragonTint === dKey;
+                      return `<button type="button" class="agy-dragon-tint-btn agy-btn" data-tint="${esc(dKey)}" style="padding:3px 9px;font-size:11px;display:inline-flex;align-items:center;gap:5px;background:${isD ? c.cardSelBg : c.btnBg};border:${isD ? '1.5px solid ' + esc(dCfg.hex) : '1px solid ' + c.border};color:${c.text};font-weight:${isD ? '600' : '500'};"><span style="width:9px;height:9px;border-radius:9999px;background:${esc(dCfg.hex)};"></span>${esc(t(dCfg.i18n))}</button>`;
+                    }).join('')}
+                  </div>
+                  <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                    <span style="font-size:11.5px;color:${c.muted};">${esc(t('frame.dragon.hue'))}:</span>
+                    <input id="agy-dragon-hue-slider" type="range" min="0" max="360" step="5" value="${esc(String(st.dragonHue || 0))}" style="flex:1;min-width:140px;max-width:260px;accent-color:${c.primary};cursor:pointer;" />
+                    <span id="agy-dragon-hue-val" style="font-size:11.5px;color:${c.text};min-width:34px;">${esc(String(st.dragonHue || 0))}°</span>
+                    <label style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:${c.text};cursor:pointer;margin-left:auto;">
+                      <input id="agy-frame-minipet-toggle" type="checkbox" ${st.frameMiniPet !== false ? 'checked' : ''} style="accent-color:${c.primary};cursor:pointer;" />
+                      ${esc(t('frame.dragon.miniPet'))}
+                    </label>
+                  </div>
+                ` : `
+                  <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:${c.text};cursor:pointer;">
+                    <input id="agy-frame-minipet-toggle" type="checkbox" ${st.frameMiniPet !== false ? 'checked' : ''} style="accent-color:${c.primary};cursor:pointer;" />
+                    ${esc(t('frame.dragon.miniPet'))}
+                  </label>
+                `}
               </div>
-            `;
-          }).join('')}
-        </div>
-      </div>
+            ` : ''}
+          `;
 
-      <div style="margin-bottom:20px;">
-        <div style="font-size:14.5px;font-weight:600;color:${c.heading};margin-bottom:3px;">${esc(t('app.composerTitle'))}</div>
-        <div style="font-size:12px;color:${c.muted};margin-bottom:10px;">${esc(t('app.composerDesc'))}</div>
-        <div class="agy-grid-2">
-          ${Object.entries(inputStyles).map(([key, item]) => {
-            const isSel = key === st.inputStyle;
-            const bTh = THEMES[st.bubbleName] || theme;
-            const prevSticker = bTh.isOrnament
-              ? 'top:-12px;right:10px;width:70px;height:20px;background-position:center;'
-              : 'top:-20px;right:10px;width:30px;height:26px;background-position:bottom center;';
-            const prevInner = key === 'glass'
-              ? (bTh.inputGlassBg || 'rgba(20,15,13,0.45)')
-              : (bTh.inputCardBg || 'rgba(26,18,15,0.92)');
-            const lblKey = `input.${key}.label`;
-            const dscKey = `input.${key}.desc`;
-            const lblText = t(lblKey) !== lblKey ? t(lblKey) : item.label;
-            const dscText = t(dscKey) !== dscKey ? t(dscKey) : item.desc;
-            return `
-              <div class="agy-input-card" data-style="${esc(key)}" style="border-radius:12px;border:${isSel ? c.cardSelBorder : '1px solid ' + c.border};background:${isSel ? c.cardSelBg : c.cardBg};padding:14px 16px;cursor:pointer;display:flex;flex-direction:column;gap:10px;">
-                <div class="agy-input-preview-outer" style="position:relative;margin-top:6px;padding:1.5px;border-radius:10px;background:${key === 'double_gold' ? 'linear-gradient(135deg,#f59e0b,#fbbf24)' : bTh.frameBg};">
-                  <div class="agy-input-preview-sticker" style="position:absolute;${prevSticker}background-image:url('${safeUrl(bTh.sticker || '')}');background-size:contain;background-repeat:no-repeat;display:${key !== 'minimal' && bTh.sticker ? 'block' : 'none'};pointer-events:none;"></div>
-                  <div class="agy-input-preview-inner" style="background:${prevInner};border-radius:9px;padding:7px 11px;font-size:11.5px;color:${bTh.isLight ? '#475569' : '#a1a1aa'};display:flex;justify-content:space-between;align-items:center;">
-                    <span>${esc(t('app.composerPreviewPlaceholder'))}</span>
-                    <span class="agy-input-preview-turbo" style="color:${bTh.primary};font-size:11px;">${esc(t('app.composerPreviewSend'))}</span>
-                  </div>
-                </div>
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          const aiCardsHtml = `
+            <div style="margin-top:20px;">
+              <div style="font-size:14.5px;font-weight:600;color:${c.heading};margin-bottom:3px;">${esc(t('frame.ai.title'))}</div>
+              <div style="font-size:12px;color:${c.muted};margin-bottom:10px;">${esc(t('frame.ai.desc'))}</div>
+              <div class="agy-grid-2">
+                ${aiStyles.map((key) => {
+                  const isSel = key === st.aiFrameStyle;
+                  const aCol = resolveHex(
+                    st.aiFrameColor,
+                    key === 'hogwarts_cobble' || key === 'gilded_scroll'
+                      ? '#fbbf24'
+                      : (key === 'forbidden_forest'
+                        ? '#38bdf8'
+                        : (key === 'hogwarts_express'
+                          ? '#ef4444'
+                          : (key === 'mini_battlefield' || key === 'gothic_arch' || key === 'gothic_graveyard'
+                            ? '#a78bfa'
+                            : (key === 'pixel_meadow' || key === 'celestial_jade'
+                              ? '#34d399'
+                              : (key === 'xianxia_clouds' ? '#5eead4' : '#7dd3fc')))))
+                  );
+                  const stripUrl = typeof fm.getTerrainStripUrl === 'function' ? fm.getTerrainStripUrl(key, aCol) : '';
+                  const prevStyle = key === 'arcane_rune'
+                    ? `border:1px solid ${aCol}44;border-left:3.5px solid ${aCol};`
+                    : ((key === 'gothic_arch' || key === 'mini_battlefield' || key === 'hogwarts_cobble' || key === 'forbidden_forest' || key === 'gothic_graveyard')
+                      ? `border:1px solid ${aCol}66;border-top:2px solid ${aCol};`
+                      : (key === 'hogwarts_express'
+                        ? `border:1px solid ${aCol}66;border-top:2px solid #fbbf24;`
+                        : (key === 'pixel_meadow'
+                          ? `border:1px solid ${aCol}66;border-top:2px solid #22c55e;`
+                          : (key === 'clean'
+                            ? `border:1px solid ${c.border};`
+                            : `border:1.5px solid ${aCol}88;outline:1px solid ${aCol}33;outline-offset:-3px;`))));
+                  return `
+                    <div class="agy-ai-frame-card" data-aiframe="${esc(key)}" style="border-radius:12px;border:${isSel ? c.cardSelBorder : '1px solid ' + c.border};background:${isSel ? c.cardSelBg : c.cardBg};padding:12px 14px;cursor:pointer;display:flex;flex-direction:column;gap:9px;">
+                      <div style="position:relative;margin-top:${stripUrl ? '6px' : '0'};border-radius:10px;background:rgba(7,11,22,0.86);padding:9px 12px;font-size:11.5px;color:#cbd5e1;${prevStyle}">
+                        ${stripUrl ? `<div style="position:absolute;top:-7px;left:8px;right:8px;height:11px;background-image:url('${safeUrl(stripUrl)}');background-repeat:repeat-x;background-position:bottom left;image-rendering:pixelated;pointer-events:none;"></div>` : ''}
+                        ${esc(t('frame.ai.preview'))}
+                      </div>
+                      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                        <div>
+                          <div style="font-size:13px;font-weight:600;color:${c.text};">${esc(t(`frame.ai.${key}.label`))}</div>
+                          <div style="font-size:11.5px;color:${c.muted};">${esc(t(`frame.ai.${key}.desc`))}</div>
+                        </div>
+                        <div class="agy-card-check-slot" style="color:${c.primary};flex-shrink:0;">${isSel ? checkSvg : ''}</div>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+              ${renderSwatches('aiFrameColor', st.aiFrameColor, aiAccent)}
+              <div style="margin-top:10px;padding:12px 14px;border-radius:12px;border:1px solid ${c.accentBorder};background:${c.cardBg};display:flex;flex-direction:column;gap:10px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
                   <div>
-                    <div style="font-size:13px;font-weight:500;color:${c.text};">${esc(lblText)}</div>
-                    <div style="font-size:11.5px;color:${c.muted};">${esc(dscText)}</div>
+                    <div style="font-size:13px;font-weight:600;color:${c.heading};">${esc(t('frame.aiWalkers.title'))}</div>
+                    <div style="font-size:11.5px;color:${c.muted};">${esc(t('frame.aiWalkers.desc'))}</div>
                   </div>
-                  <div class="agy-card-check-slot" style="color:${c.primary};">${isSel ? checkSvg : ''}</div>
+                  <label style="display:flex;align-items:center;gap:7px;font-size:12px;color:${c.text};cursor:pointer;">
+                    <input id="agy-ai-walkers-toggle" type="checkbox" ${st.aiWalkersEnabled !== false ? 'checked' : ''} style="accent-color:${c.primary};cursor:pointer;width:16px;height:16px;" />
+                    <span>${esc(st.aiWalkersEnabled !== false ? t('app.on') : t('app.off'))}</span>
+                  </label>
+                </div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-top:8px;border-top:1px solid ${c.divider};">
+                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <span style="font-size:11.5px;font-weight:600;color:${c.muted};">${esc(t('frame.aiWalkers.packLabel'))}</span>
+                    ${aiWalkerPacks.map((pk) => {
+                      const isP = (st.aiWalkerPack || 'mixed_party') === pk;
+                      return `<button type="button" class="agy-ai-walker-pack-btn agy-btn" data-pack="${esc(pk)}" style="padding:4px 9px;font-size:11px;background:${isP ? c.primary : c.btnBg};color:${isP ? '#090d16' : c.text};border:1px solid ${isP ? c.primary : c.border};font-weight:${isP ? '600' : '500'};">${esc(t(`frame.aiWalkers.pack.${pk}`))}</button>`;
+                    }).join('')}
+                  </div>
+                  <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+                    <span style="font-size:11.5px;font-weight:600;color:${c.muted};">${esc(t('frame.aiWalkers.countLabel'))}</span>
+                    ${[1, 2, 3, 4, 5].map((cnt) => {
+                      const isCnt = (parseInt(st.aiWalkerCount, 10) || 3) === cnt;
+                      return `<button type="button" class="agy-ai-walker-count-btn agy-btn" data-count="${cnt}" style="padding:3px 9px;font-size:11px;background:${isCnt ? c.primary : c.btnBg};color:${isCnt ? '#090d16' : c.text};border:1px solid ${isCnt ? c.primary : c.border};font-weight:${isCnt ? '600' : '500'};">${cnt}</button>`;
+                    }).join('')}
+                  </div>
                 </div>
               </div>
-            `;
-          }).join('')}
-        </div>
+            </div>
+          `;
+
+          const inputList = inStyles.includes(st.inputStyle) ? inStyles : [...inStyles, st.inputStyle];
+          const inputCardsHtml = `
+            <div style="margin-top:20px;">
+              <div style="font-size:14.5px;font-weight:600;color:${c.heading};margin-bottom:3px;">${esc(t('app.composerTitle'))}</div>
+              <div style="font-size:12px;color:${c.muted};margin-bottom:10px;">${esc(t('app.composerDesc'))}</div>
+              <div class="agy-grid-2">
+                ${inputList.map((key) => {
+                  const isSel = key === st.inputStyle;
+                  const bTh = theme;
+                  const cCol = resolveHex(
+                    st.inputFrameColor,
+                    key === 'double_gold' || key === 'hogwarts_cobble'
+                      ? '#fbbf24'
+                      : (key === 'hogwarts_express'
+                        ? '#ef4444'
+                        : (key === 'forbidden_forest'
+                          ? '#38bdf8'
+                          : ((key === 'dragon_forge' || key === 'mini_battlefield' || key === 'gothic_graveyard')
+                            ? '#a78bfa'
+                            : ((key === 'xianxia_jade' || key === 'xianxia_clouds')
+                              ? '#5eead4'
+                              : (key === 'pixel_meadow' ? '#34d399' : theme.primary)))))
+                  );
+                  const stripUrl = typeof fm.getTerrainStripUrl === 'function' ? fm.getTerrainStripUrl(key, cCol) : '';
+                  const outerBg = key === 'spirit_rim'
+                    ? `linear-gradient(125deg,${cCol},${theme.secondary || '#c4b5fd'},#e2e8f0)`
+                    : (key === 'neon_edge'
+                      ? `linear-gradient(90deg,${cCol},${cCol}28 22%,${cCol}28 78%,${cCol})`
+                      : (key === 'pixel_meadow'
+                        ? `linear-gradient(135deg,#22c55e,${cCol}88,#22c55e)`
+                        : (key === 'hogwarts_express'
+                          ? `linear-gradient(135deg,#fbbf24,${cCol}99,#fbbf24)`
+                          : (key === 'minimal' ? `${cCol}44` : `linear-gradient(135deg,${cCol},${cCol}55,${cCol})`)))) ;
+                  const prevInner = key === 'glass'
+                    ? (bTh.inputGlassBg || 'rgba(10,14,26,0.44)')
+                    : (bTh.inputCardBg || 'rgba(12,16,30,0.92)');
+                  const prevExtraBorder = (key === 'double_gold' || key === 'dragon_forge' || key === 'mini_battlefield' || key === 'hogwarts_cobble' || key === 'hogwarts_express')
+                    ? `1.5px solid ${cCol}66`
+                    : (key === 'xianxia_jade' || key === 'subtle_filigree' || key === 'pixel_meadow' || key === 'xianxia_clouds' || key === 'forbidden_forest' || key === 'gothic_graveyard' ? `1px solid ${cCol}55` : '1px solid rgba(255,255,255,0.08)');
+                  const prevShadow = (key === 'dragon_forge' || key === 'subtle_filigree' || key === 'xianxia_jade' || key === 'mini_battlefield' || key === 'hogwarts_cobble' || key === 'gothic_graveyard')
+                    ? `inset 0 0 12px ${cCol}26`
+                    : 'none';
+                  const lblKey = `input.${key}.label`;
+                  const dscKey = `input.${key}.desc`;
+                  const item = inputStyles[key] || { label: key, desc: '' };
+                  const lblText = t(lblKey) !== lblKey ? t(lblKey) : item.label;
+                  const dscText = t(dscKey) !== dscKey ? t(dscKey) : item.desc;
+                  return `
+                    <div class="agy-input-card" data-style="${esc(key)}" style="border-radius:12px;border:${isSel ? c.cardSelBorder : '1px solid ' + c.border};background:${isSel ? c.cardSelBg : c.cardBg};padding:12px 14px;cursor:pointer;display:flex;flex-direction:column;gap:9px;">
+                      <div class="agy-input-preview-outer" style="position:relative;margin-top:${stripUrl ? '6px' : '0'};padding:1.5px;border-radius:10px;background:${outerBg};">
+                        ${stripUrl ? `<div style="position:absolute;top:-7px;left:10px;right:10px;height:11px;background-image:url('${safeUrl(stripUrl)}');background-repeat:repeat-x;background-position:bottom left;image-rendering:pixelated;pointer-events:none;z-index:2;"></div>` : ''}
+                        <div class="agy-input-preview-inner" style="position:relative;background:${prevInner};border-radius:8.5px;padding:7px 11px;font-size:11.5px;color:${bTh.isLight ? '#475569' : '#a1a1aa'};display:flex;justify-content:space-between;align-items:center;border:${prevExtraBorder};box-shadow:${prevShadow};">
+                          <span>${esc(t('app.composerPreviewPlaceholder'))}</span>
+                          <span class="agy-input-preview-turbo" style="color:${cCol};font-size:11px;">${esc(t('app.composerPreviewSend'))}</span>
+                        </div>
+                      </div>
+                      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                        <div>
+                          <div style="font-size:13px;font-weight:600;color:${c.text};">${esc(lblText)}</div>
+                          <div style="font-size:11.5px;color:${c.muted};">${esc(dscText)}</div>
+                        </div>
+                        <div class="agy-card-check-slot" style="color:${c.primary};flex-shrink:0;">${isSel ? checkSvg : ''}</div>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+              ${renderSwatches('inputFrameColor', st.inputFrameColor, inAccent)}
+            </div>
+          `;
+
+          return userCardsHtml + aiCardsHtml + inputCardsHtml;
+        })()}
       </div>
 
       <div style="border:1px solid ${c.accentBorder};background:${c.cardBg};border-radius:12px;padding:14px 18px;margin-bottom:16px;display:flex;flex-direction:column;gap:10px;">
@@ -795,27 +998,113 @@
         </div>
       </div>
 
-      <div style="border:1px solid ${c.accentBorder};background:${c.cardBg};border-radius:12px;padding:14px 18px;display:flex;flex-direction:column;gap:14px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
-          <div>
-            <div style="font-size:14px;font-weight:600;color:${c.heading};margin-bottom:2px;">${esc(t('fx.auraTitle'))}</div>
-            <div style="font-size:12px;color:${c.muted};">${esc(t('fx.auraDesc'))}</div>
-          </div>
-          <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:${c.text};cursor:pointer;">
-            <input id="agy-aura-toggle" type="checkbox" ${st.composerAura ? 'checked' : ''} style="accent-color:${c.primary};cursor:pointer;width:16px;height:16px;" />
-            <span>${esc(st.composerAura ? t('app.on') : t('app.off'))}</span>
-          </label>
+      <div style="border:1px solid ${c.accentBorder};background:${c.cardBg};border-radius:12px;padding:15px 18px;display:flex;flex-direction:column;gap:14px;">
+        <div>
+          <div style="font-size:14.5px;font-weight:600;color:${c.heading};margin-bottom:2px;">${esc(t('fx.interactiveTitle'))}</div>
+          <div style="font-size:12px;color:${c.muted};">${esc(t('fx.interactiveDesc'))}</div>
         </div>
         <div style="height:1px;background:${c.divider};"></div>
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
-          <div>
-            <div style="font-size:14px;font-weight:600;color:${c.heading};margin-bottom:2px;">${esc(t('fx.sparksTitle'))}</div>
-            <div style="font-size:12px;color:${c.muted};">${esc(t('fx.sparksDesc'))}</div>
+
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+            <div style="flex:1;min-width:220px;">
+              <div style="font-size:13.5px;font-weight:600;color:${c.heading};margin-bottom:2px;">${esc(t('fx.auraTitle'))}</div>
+              <div style="font-size:11.5px;color:${c.muted};line-height:1.4;">${esc(t('fx.auraDesc'))}</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <button id="agy-aura-test-btn" class="agy-btn" type="button" style="background:${c.btnBg};color:${c.text};border:1px solid ${c.border};font-size:11.5px;padding:4px 10px;">${esc(t('fx.auraTest'))}</button>
+              <label style="display:flex;align-items:center;gap:7px;font-size:12.5px;color:${c.text};cursor:pointer;">
+                <input id="agy-aura-toggle" type="checkbox" ${st.composerAura ? 'checked' : ''} style="accent-color:${c.primary};cursor:pointer;width:16px;height:16px;" />
+                <span>${esc(st.composerAura ? t('app.on') : t('app.off'))}</span>
+              </label>
+            </div>
           </div>
-          <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:${c.text};cursor:pointer;">
-            <input id="agy-sparks-toggle" type="checkbox" ${st.typingSparks ? 'checked' : ''} style="accent-color:${c.primary};cursor:pointer;width:16px;height:16px;" />
-            <span>${esc(st.typingSparks ? t('app.on') : t('app.off'))}</span>
+          ${st.composerAura ? `
+            <div style="display:flex;flex-direction:column;gap:8px;padding-left:2px;">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <span style="font-size:11.5px;color:${c.muted};margin-right:2px;">${esc(t('fx.auraStyleLabel'))}:</span>
+                ${AURA_STYLES.map((key) => {
+                  const isSel = (st.composerAuraStyle || 'arcane_orbit') === key;
+                  return `<button class="agy-aura-style-btn agy-btn" type="button" data-aura-style="${esc(key)}" style="background:${isSel ? c.primary : c.btnBg};color:${isSel ? '#090d16' : c.text};border:1px solid ${isSel ? c.primary : c.border};font-weight:${isSel ? '600' : '500'};font-size:11.5px;padding:4px 10px;">${esc(t(`fx.aura.${key}`))}</button>`;
+                }).join('')}
+              </div>
+              <div class="agy-aura-live-preview" style="border-radius:12px;padding:10px 14px;background:${c.inputBg};border:1px solid ${c.border};font-size:11.5px;color:${c.text};display:flex;align-items:center;justify-content:center;gap:6px;">
+                <span>✨ ${esc(t('fx.auraPreviewLabel'))} — <strong>${esc(t(`fx.aura.${st.composerAuraStyle || 'arcane_orbit'}`))}</strong></span>
+              </div>
+            </div>
+          ` : ''}
+        </div>
+
+        <div style="height:1px;background:${c.divider};"></div>
+
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+            <div style="flex:1;min-width:220px;">
+              <div style="font-size:13.5px;font-weight:600;color:${c.heading};margin-bottom:2px;">${esc(t('fx.sparksTitle'))}</div>
+              <div style="font-size:11.5px;color:${c.muted};line-height:1.4;">${esc(t('fx.sparksDesc'))}</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <button id="agy-sparks-test-btn" class="agy-btn" type="button" style="background:${c.btnBg};color:${c.text};border:1px solid ${c.border};font-size:11.5px;padding:4px 10px;">${esc(t('fx.sparksTest'))}</button>
+              <label style="display:flex;align-items:center;gap:7px;font-size:12.5px;color:${c.text};cursor:pointer;">
+                <input id="agy-sparks-toggle" type="checkbox" ${st.typingSparks ? 'checked' : ''} style="accent-color:${c.primary};cursor:pointer;width:16px;height:16px;" />
+                <span>${esc(st.typingSparks ? t('app.on') : t('app.off'))}</span>
+              </label>
+            </div>
+          </div>
+          ${(st.typingSparks || st.sendBurst) ? `
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding-left:2px;">
+              <span style="font-size:11.5px;color:${c.muted};margin-right:2px;">${esc(t('fx.sparkStyleLabel'))}:</span>
+              ${SPARK_STYLES.map((key) => {
+                const isSel = (st.typingSparkStyle || 'magic_stars') === key;
+                return `<button class="agy-spark-style-btn agy-btn" type="button" data-spark-style="${esc(key)}" style="background:${isSel ? c.primary : c.btnBg};color:${isSel ? '#090d16' : c.text};border:1px solid ${isSel ? c.primary : c.border};font-weight:${isSel ? '600' : '500'};font-size:11.5px;padding:4px 10px;">${esc(t(`fx.spark.${key}`))}</button>`;
+              }).join('')}
+            </div>
+          ` : ''}
+        </div>
+
+        <div style="height:1px;background:${c.divider};"></div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+          <div style="flex:1;min-width:220px;">
+            <div style="font-size:13.5px;font-weight:600;color:${c.heading};margin-bottom:2px;">${esc(t('fx.sendBurstTitle'))}</div>
+            <div style="font-size:11.5px;color:${c.muted};line-height:1.4;">${esc(t('fx.sendBurstDesc'))}</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <button id="agy-send-burst-test-btn" class="agy-btn" type="button" style="background:${c.btnBg};color:${c.text};border:1px solid ${c.border};font-size:11.5px;padding:4px 10px;">${esc(t('fx.sendBurstTest'))}</button>
+            <label style="display:flex;align-items:center;gap:7px;font-size:12.5px;color:${c.text};cursor:pointer;">
+              <input id="agy-send-burst-toggle" type="checkbox" ${st.sendBurst ? 'checked' : ''} style="accent-color:${c.primary};cursor:pointer;width:16px;height:16px;" />
+              <span>${esc(st.sendBurst ? t('app.on') : t('app.off'))}</span>
+            </label>
+          </div>
+        </div>
+
+        <div style="height:1px;background:${c.divider};"></div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+          <div style="flex:1;min-width:220px;">
+            <div style="font-size:13.5px;font-weight:600;color:${c.heading};margin-bottom:2px;">${esc(t('fx.clickRippleTitle'))}</div>
+            <div style="font-size:11.5px;color:${c.muted};line-height:1.4;">${esc(t('fx.clickRippleDesc'))}</div>
+          </div>
+          <label style="display:flex;align-items:center;gap:7px;font-size:12.5px;color:${c.text};cursor:pointer;">
+            <input id="agy-click-ripple-toggle" type="checkbox" ${st.clickRipple ? 'checked' : ''} style="accent-color:${c.primary};cursor:pointer;width:16px;height:16px;" />
+            <span>${esc(st.clickRipple ? t('app.on') : t('app.off'))}</span>
           </label>
+        </div>
+
+        <div style="height:1px;background:${c.divider};"></div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+          <div style="flex:1;min-width:220px;">
+            <div style="font-size:13.5px;font-weight:600;color:${c.heading};margin-bottom:2px;">${esc(t('fx.donePulseTitle'))}</div>
+            <div style="font-size:11.5px;color:${c.muted};line-height:1.4;">${esc(t('fx.donePulseDesc'))}</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <button id="agy-done-pulse-test-btn" class="agy-btn" type="button" style="background:${c.btnBg};color:${c.text};border:1px solid ${c.border};font-size:11.5px;padding:4px 10px;">${esc(t('fx.donePulseTest'))}</button>
+            <label style="display:flex;align-items:center;gap:7px;font-size:12.5px;color:${c.text};cursor:pointer;">
+              <input id="agy-done-pulse-toggle" type="checkbox" ${st.aiDonePulse ? 'checked' : ''} style="accent-color:${c.primary};cursor:pointer;width:16px;height:16px;" />
+              <span>${esc(st.aiDonePulse ? t('app.on') : t('app.off'))}</span>
+            </label>
+          </div>
         </div>
       </div>
     `;
@@ -1042,6 +1331,35 @@
           </div>
         </div>
 
+        <div style="padding-top:10px;border-top:1px solid ${c.divider};display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <div>
+              <div style="font-size:13px;font-weight:600;color:${c.heading};">${esc(t('comp.squadTitle'))}</div>
+              <div style="font-size:11.5px;color:${c.muted};">${esc(t('comp.squadDesc', { count: (st.companionSquad || []).length }))}</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <button id="agy-squad-gothic-btn" class="agy-btn" type="button" style="background:${c.primary};color:#090d16;border:1px solid transparent;font-weight:600;font-size:11.5px;">${esc(t('comp.squadAllGothic'))}</button>
+              <button id="agy-squad-clear-btn" class="agy-btn" type="button" style="background:${c.btnBg};color:${c.text};border:1px solid ${c.border};font-size:11.5px;">${esc(t('comp.squadClear'))}</button>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            ${[...ANIME_COMPANION_PRESETS, 'astro_cat', 'cyber_fox', 'cosmic_wisp'].map((sKey) => {
+              const squad = Array.isArray(st.companionSquad) ? st.companionSquad : [];
+              const inSquad = squad.includes(sKey);
+              const thumbUrl = ANIME_COMPANION_PRESETS.includes(sKey) && typeof AGY.resolveAssetUrl === 'function'
+                ? AGY.resolveAssetUrl(`companions/${sKey}/idle.webp`)
+                : '';
+              return `
+                <button type="button" class="agy-squad-chip agy-btn" data-squad="${esc(sKey)}" style="padding:4px 9px;font-size:11.5px;display:inline-flex;align-items:center;gap:6px;background:${inSquad ? c.cardSelBg : c.btnBg};border:${inSquad ? c.cardSelBorder : '1px solid ' + c.border};color:${c.text};font-weight:${inSquad ? '600' : '500'};">
+                  ${thumbUrl ? `<img src="${esc(thumbUrl)}" alt="" style="width:18px;height:18px;object-fit:contain;border-radius:4px;" />` : ''}
+                  <span>${esc(t(`comp.preset.${sKey}.label`))}</span>
+                  ${inSquad ? `<span style="color:${c.primary};font-weight:700;">✓</span>` : ''}
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </div>
+
         ${renderCharBuilderPanel(st, c)}
 
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding-top:10px;border-top:1px solid ${c.divider};">
@@ -1064,6 +1382,7 @@
           <div style="display:flex;align-items:center;gap:6px;">
             <button id="agy-comp-test-working" class="agy-btn" type="button" style="background:${c.btnBg};border:1px solid ${c.accentBorder};color:${c.text};">${esc(t('comp.testWorking'))}</button>
             <button id="agy-comp-test-done" class="agy-btn" type="button" style="background:${c.btnBg};border:1px solid ${c.accentBorder};color:${c.text};">${esc(t('comp.testDone'))}</button>
+            <button id="agy-comp-test-sleep" class="agy-btn" type="button" style="background:${c.btnBg};border:1px solid ${c.accentBorder};color:${c.text};">${esc(t('comp.testSleep'))}</button>
           </div>
         </div>
 
@@ -1306,32 +1625,103 @@
       });
     }
 
-    body.querySelectorAll('.agy-bubble-card').forEach((card) => {
+    body.querySelectorAll('.agy-user-frame-card').forEach((card) => {
       card.addEventListener('click', () => {
-        const name = card.dataset.name;
-        AGY.applyTheme({ bubbleName: name });
-        body.querySelectorAll('.agy-bubble-card').forEach((b) => {
-          const isSel = b.dataset.name === name;
-          b.style.border = isSel ? c.cardSelBorder : ('1px solid ' + c.border);
-          b.style.background = isSel ? c.cardSelBg : c.cardBg;
-          const slot = b.querySelector('.agy-card-check-slot');
-          if (slot) slot.innerHTML = isSel ? checkSvg : '';
-        });
-        updateInputPreviews(name);
+        const key = card.dataset.uframe || 'theme';
+        const cur = AGY.getState();
+        const patch = { userFrameStyle: key };
+        if ((key === 'owl' || key === 'cat') && cur.userFrameStyle !== key) {
+          patch.dragonTint = 'original';
+        }
+        AGY.applyTheme(patch);
+        render(false);
       });
     });
+
+    body.querySelectorAll('.agy-ai-frame-card').forEach((card) => {
+      card.addEventListener('click', () => {
+        const key = card.dataset.aiframe || 'clean';
+        AGY.applyTheme({ aiFrameStyle: key });
+        render(false);
+      });
+    });
+
+    const aiWalkersToggle = body.querySelector('#agy-ai-walkers-toggle');
+    if (aiWalkersToggle) {
+      aiWalkersToggle.addEventListener('change', (e) => {
+        AGY.applyTheme({ aiWalkersEnabled: e.target.checked });
+        render(false);
+      });
+    }
+
+    body.querySelectorAll('.agy-ai-walker-pack-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const pack = btn.dataset.pack || 'mixed_party';
+        AGY.applyTheme({ aiWalkerPack: pack, aiWalkersEnabled: true });
+        render(false);
+      });
+    });
+
+    body.querySelectorAll('.agy-ai-walker-count-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const count = parseInt(btn.dataset.count, 10) || 3;
+        AGY.applyTheme({ aiWalkerCount: count, aiWalkersEnabled: true });
+        render(false);
+      });
+    });
+
+    body.querySelectorAll('.agy-frame-color-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.target;
+        const val = btn.dataset.color || 'theme';
+        if (target === 'userFrameColor' || target === 'aiFrameColor' || target === 'inputFrameColor') {
+          AGY.applyTheme({ [target]: val });
+          render(false);
+        }
+      });
+    });
+
+    body.querySelectorAll('.agy-frame-color-picker').forEach((picker) => {
+      picker.addEventListener('input', (e) => {
+        const target = picker.dataset.target;
+        if (target === 'userFrameColor' || target === 'aiFrameColor' || target === 'inputFrameColor') {
+          AGY.applyTheme({ [target]: e.target.value });
+        }
+      });
+      picker.addEventListener('change', () => render(false));
+    });
+
+    body.querySelectorAll('.agy-dragon-tint-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tint = btn.dataset.tint || 'violet';
+        AGY.applyTheme({ dragonTint: tint });
+        render(false);
+      });
+    });
+
+    const dragonHueSlider = body.querySelector('#agy-dragon-hue-slider');
+    const dragonHueVal = body.querySelector('#agy-dragon-hue-val');
+    if (dragonHueSlider) {
+      dragonHueSlider.addEventListener('input', (e) => {
+        const v = parseInt(e.target.value, 10) || 0;
+        if (dragonHueVal) dragonHueVal.textContent = v + '°';
+        AGY.applyTheme({ dragonTint: 'custom', dragonHue: v });
+      });
+    }
+
+    const miniPetToggle = body.querySelector('#agy-frame-minipet-toggle');
+    if (miniPetToggle) {
+      miniPetToggle.addEventListener('change', (e) => {
+        AGY.applyTheme({ frameMiniPet: e.target.checked });
+        render(false);
+      });
+    }
 
     body.querySelectorAll('.agy-input-card').forEach((card) => {
       card.addEventListener('click', () => {
         const styleKey = card.dataset.style;
         AGY.applyTheme({ inputStyle: styleKey });
-        body.querySelectorAll('.agy-input-card').forEach((item) => {
-          const isSel = item.dataset.style === styleKey;
-          item.style.border = isSel ? c.cardSelBorder : ('1px solid ' + c.border);
-          item.style.background = isSel ? c.cardSelBg : c.cardBg;
-          const slot = item.querySelector('.agy-card-check-slot');
-          if (slot) slot.innerHTML = isSel ? checkSvg : '';
-        });
+        render(false);
       });
     });
 
@@ -1507,11 +1897,83 @@
       });
     }
 
+    body.querySelectorAll('.agy-aura-style-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const style = btn.dataset.auraStyle || 'arcane_orbit';
+        AGY.applyTheme({ composerAuraStyle: style, composerAura: true });
+        if (typeof AGY.previewFx === 'function') AGY.previewFx('aura');
+        render(false);
+      });
+    });
+
+    const auraTestBtn = body.querySelector('#agy-aura-test-btn');
+    if (auraTestBtn) {
+      auraTestBtn.addEventListener('click', () => {
+        if (!AGY.getState().composerAura) AGY.applyTheme({ composerAura: true });
+        if (typeof AGY.previewFx === 'function') AGY.previewFx('aura');
+        render(false);
+      });
+    }
+
     const sparksToggle = body.querySelector('#agy-sparks-toggle');
     if (sparksToggle) {
       sparksToggle.addEventListener('change', (e) => {
         AGY.applyTheme({ typingSparks: e.target.checked });
         render(false);
+      });
+    }
+
+    body.querySelectorAll('.agy-spark-style-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const style = btn.dataset.sparkStyle || 'magic_stars';
+        AGY.applyTheme({ typingSparkStyle: style });
+        if (typeof AGY.previewFx === 'function') AGY.previewFx('sparks');
+        render(false);
+      });
+    });
+
+    const sparksTestBtn = body.querySelector('#agy-sparks-test-btn');
+    if (sparksTestBtn) {
+      sparksTestBtn.addEventListener('click', () => {
+        if (typeof AGY.previewFx === 'function') AGY.previewFx('sparks');
+      });
+    }
+
+    const sendBurstToggle = body.querySelector('#agy-send-burst-toggle');
+    if (sendBurstToggle) {
+      sendBurstToggle.addEventListener('change', (e) => {
+        AGY.applyTheme({ sendBurst: e.target.checked });
+        render(false);
+      });
+    }
+
+    const sendBurstTestBtn = body.querySelector('#agy-send-burst-test-btn');
+    if (sendBurstTestBtn) {
+      sendBurstTestBtn.addEventListener('click', () => {
+        if (typeof AGY.previewFx === 'function') AGY.previewFx('send');
+      });
+    }
+
+    const clickRippleToggle = body.querySelector('#agy-click-ripple-toggle');
+    if (clickRippleToggle) {
+      clickRippleToggle.addEventListener('change', (e) => {
+        AGY.applyTheme({ clickRipple: e.target.checked });
+        render(false);
+      });
+    }
+
+    const donePulseToggle = body.querySelector('#agy-done-pulse-toggle');
+    if (donePulseToggle) {
+      donePulseToggle.addEventListener('change', (e) => {
+        AGY.applyTheme({ aiDonePulse: e.target.checked });
+        render(false);
+      });
+    }
+
+    const donePulseTestBtn = body.querySelector('#agy-done-pulse-test-btn');
+    if (donePulseTestBtn) {
+      donePulseTestBtn.addEventListener('click', () => {
+        if (typeof AGY.previewFx === 'function') AGY.previewFx('done');
       });
     }
   }
@@ -1661,6 +2123,41 @@
       });
     });
 
+    body.querySelectorAll('.agy-squad-chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.squad;
+        if (!key) return;
+        const cur = Array.isArray(AGY.getState().companionSquad) ? [...AGY.getState().companionSquad] : [];
+        const idx = cur.indexOf(key);
+        if (idx >= 0) cur.splice(idx, 1);
+        else if (cur.length < 4) cur.push(key);
+        else { cur.shift(); cur.push(key); }
+        AGY.applyTheme({ companionEnabled: true, companionSquad: cur });
+        render(false);
+      });
+    });
+
+    const gothicSquadBtn = body.querySelector('#agy-squad-gothic-btn');
+    if (gothicSquadBtn) {
+      gothicSquadBtn.addEventListener('click', () => {
+        AGY.applyTheme({
+          companionEnabled: true,
+          companionPreset: 'gothic_owl',
+          companionSquad: ['gothic_tiger', 'gothic_dragon', 'gothic_imp'],
+          companionDock: 'composer'
+        });
+        render(false);
+      });
+    }
+
+    const clearSquadBtn = body.querySelector('#agy-squad-clear-btn');
+    if (clearSquadBtn) {
+      clearSquadBtn.addEventListener('click', () => {
+        AGY.applyTheme({ companionSquad: [] });
+        render(false);
+      });
+    }
+
     bindCharBuilderEvents(body);
 
     body.querySelectorAll('.agy-dock-btn').forEach((btn) => {
@@ -1712,6 +2209,20 @@
         if (AGY.mod.companion && typeof AGY.mod.companion.triggerPreview === 'function') {
           AGY.mod.companion.triggerPreview('done');
           setStatus(t('status.compPreviewDone'), false);
+        }
+      });
+    }
+
+    const testSleep = body.querySelector('#agy-comp-test-sleep');
+    if (testSleep) {
+      testSleep.addEventListener('click', () => {
+        if (!AGY.getState().companionEnabled) {
+          setStatus(t('status.compEnableFirst'), true);
+          return;
+        }
+        if (AGY.mod.companion && typeof AGY.mod.companion.triggerPreview === 'function') {
+          AGY.mod.companion.triggerPreview('sleeping');
+          setStatus(t('status.compPreviewSleep'), false);
         }
       });
     }

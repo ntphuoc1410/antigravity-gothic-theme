@@ -568,7 +568,7 @@ const DOM_HEALTH_EXPR = `(() => {
     const liveBlurScrollers = scrollers.filter((el) => /blur\\(/i.test(getComputedStyle(el).backdropFilter || ''));
     const shellBackdrop = shell ? (getComputedStyle(shell).backdropFilter || 'none') : 'none';
     const hasLiveBlurRule = /blur\\(/i.test(shellBackdrop) || liveBlurScrollers.length > 0;
-    const fxCanvas = document.getElementById('agy-fx-canvas');
+    const fxCanvas = document.getElementById('agy-fx-canvas-v2') || document.getElementById('agy-fx-canvas');
     const fxAurora = document.getElementById('agy-fx-aurora');
     const compRoot = document.getElementById('agy-companion-root');
     return {

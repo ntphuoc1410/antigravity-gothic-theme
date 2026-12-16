@@ -30,6 +30,7 @@ MODULE_ORDER = (
     "char_builder.js",
     "fx_ambient.js",
     "companion.js",
+    "frames.js",
     "studio.js",
     "core.js",
 )
@@ -284,11 +285,27 @@ def build_payload(themes_path: Path, engine_dir: Path, out_path: Path, max_dim: 
         module_bodies.append(processed)
 
     themes_json = json.dumps(resolved_themes, ensure_ascii=False, separators=(",", ":"))
+    frames_dir = Path(__file__).resolve().parent.parent / "assets" / "frames"
+    frame_assets: dict[str, str] = {}
+    if frames_dir.is_dir():
+        for pack_dir in sorted(frames_dir.iterdir()):
+            if not pack_dir.is_dir():
+                continue
+            for file_path in sorted(pack_dir.iterdir()):
+                if not file_path.is_file():
+                    continue
+                ext = file_path.suffix.lower()
+                if ext not in (".webp", ".png", ".svg"):
+                    continue
+                key = f"{pack_dir.name}/{file_path.stem}"
+                frame_assets[key] = encode_svg(file_path) if ext == ".svg" else encode_raster(file_path, 512)
+    frame_assets_json = json.dumps(frame_assets, ensure_ascii=False, separators=(",", ":"))
     compiled = "\n".join(
         [
             "(() => {",
             f"const THEMES = {themes_json};",
-            "const AGY = { THEMES, mod: {} };",
+            f"const FRAME_ASSETS = {frame_assets_json};",
+            "const AGY = { THEMES, FRAME_ASSETS, mod: {} };",
             *module_bodies,
             "})();",
             "",

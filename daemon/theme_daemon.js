@@ -26,9 +26,9 @@ const ASSETS_DIR = path.join(ROOT_DIR, 'assets');
 const LOG_FILE = path.join(ROOT_DIR, 'daemon.log');
 const DEFAULT_CONFIG = {};
 
-const MAX_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB hard cap
+const MAX_UPLOAD_BYTES = 250 * 1024 * 1024; // 250 MB hard cap
 const SAFE_FILENAME_RE = /^[a-zA-Z0-9._-]{1,120}$/;
-const SAFE_ASSET_SUBPATH_RE = /^companions\/[a-z0-9_-]{1,40}\/[a-z0-9_-]{1,40}\.(webp|png|gif)$/;
+const SAFE_ASSET_SUBPATH_RE = /^(companions|frames)\/[a-z0-9_-]{1,40}\/[a-z0-9_-]{1,40}\.(webp|png|gif|svg)$/;
 const LOOPBACK_ORIGIN_RE = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i;
 
 const MEDIA_MIME_MAP = {
@@ -39,6 +39,7 @@ const MEDIA_MIME_MAP = {
     '.png': 'image/png',
     '.jpg': 'image/jpeg',
     '.jpeg': 'image/jpeg',
+    '.svg': 'image/svg+xml',
 };
 
 function isValidMediaFilename(name) {
@@ -139,7 +140,7 @@ function parseByteRange(rangeHeader, totalSize) {
 
 /**
  * Create the loopback-only tokenized HTTP media server (not yet listening).
- * Supports GET/HEAD with HTTP 206 Range, POST /upload (<=50 MB), DELETE /media/<name>,
+ * Supports GET/HEAD with HTTP 206 Range, POST /upload (<=250 MB), DELETE /media/<name>,
  * and read-only GET/HEAD /assets/companions/<pack>/<pose>.(webp|png|gif).
  */
 function createMediaServer(mediaDir = MEDIA_DIR, options = {}) {
