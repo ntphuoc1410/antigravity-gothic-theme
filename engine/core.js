@@ -529,7 +529,7 @@
     return '';
   }
 
-  const ASSET_REV = '9';
+  const ASSET_REV = '15';
 
   function resolveAssetUrl(relPath) {
     if (!relPath || typeof relPath !== 'string') return '';

@@ -304,8 +304,8 @@
       const border9Url = getFrameAsset(`${style}/border9`);
       const gemUrl = style === 'dragon' ? gemDividerSvg(uHex) : '';
       const crestCfg = {
-        dragon: { top: -15, left: -13, w: 112, minH: 72, maxH: 112, hCalc: 'calc(100% - 2px)', padLeft: 38, padTop: 14 },
-        owl:    { top: -36, left: -39, w: 124, minH: 90, maxH: 124, hCalc: 'calc(100% + 22px)', padLeft: 38, padTop: 15 },
+        dragon: { top: -24, left: -22, w: 172, minH: 76, maxH: 96, hCalc: 'calc(100% - 6px)', padLeft: 48, padTop: 16 },
+        owl:    { top: -38, left: -41, w: 138, minH: 97, maxH: 97, hCalc: '97px', padLeft: 44, padTop: 16 },
         cat:    { top: -36, left: -23, w: 112, minH: 84, maxH: 112, hCalc: 'calc(100% + 16px)', padLeft: 36, padTop: 15 },
       }[style];
       const miniCfg = {
@@ -315,8 +315,8 @@
       }[style];
       return `
         .agy-shell .group\\/user-input-step {
-          padding-top: 56px !important;
-          padding-left: 44px !important;
+          padding-top: 58px !important;
+          padding-left: 52px !important;
           padding-right: 16px !important;
           padding-bottom: 10px !important;
           overflow: visible !important;
@@ -423,8 +423,8 @@
       const border9Url = getFrameAsset('infernal/border9');
       return `
         .agy-shell .group\\/user-input-step {
-          padding-top: 52px !important;
-          padding-left: 38px !important;
+          padding-top: 66px !important;
+          padding-left: 54px !important;
           padding-right: 16px !important;
           padding-bottom: 10px !important;
           overflow: visible !important;
@@ -436,18 +436,11 @@
           min-width: 268px !important;
           min-height: 78px !important;
           padding: 0 !important;
-          background: ${isLight ? '#f8fafc' : 'linear-gradient(155deg, rgba(24, 19, 41, 0.96) 0%, rgba(16, 13, 30, 0.98) 100%)'} !important;
+          background: ${isLight ? '#f8fafc' : 'linear-gradient(155deg, rgba(24, 17, 30, 0.96) 0%, rgba(14, 10, 20, 0.98) 100%)'} !important;
           background-clip: border-box !important;
           border: 5px solid transparent !important;
           border-radius: 6px !important;
-          ${border9Url ? `
-          border-image-source: url("${border9Url}") !important;
-          border-image-slice: 96 !important;
-          border-image-width: 34px !important;
-          border-image-outset: 8px !important;
-          border-image-repeat: stretch !important;
-          ` : ''}
-          box-shadow: 0 8px 26px rgba(0, 0, 0, 0.65), 0 0 18px rgba(${uRgb}, 0.24) !important;
+          box-shadow: 0 8px 26px rgba(0, 0, 0, 0.68), 0 0 18px rgba(${uRgb}, 0.28) !important;
           position: relative !important;
           overflow: visible !important;
           backdrop-filter: none !important;
@@ -456,26 +449,26 @@
           content: "" !important;
           display: block !important;
           position: absolute !important;
-          top: -19px !important;
-          left: -19px !important;
+          top: -39px !important;
+          left: -32px !important;
           right: auto !important;
-          width: 106px !important;
-          height: clamp(74px, calc(100% + 6px), 106px) !important;
+          width: 152px !important;
+          height: clamp(95px, calc(100% + 8px), 114px) !important;
           background-image: url("${headUrl}") !important;
           background-size: contain !important;
           background-position: top left !important;
           background-repeat: no-repeat !important;
           z-index: 27 !important;
           pointer-events: none !important;
-          filter: drop-shadow(0 2px 10px rgba(${uRgb}, 0.48)) !important;
+          filter: drop-shadow(0 2px 10px rgba(${uRgb}, 0.52)) !important;
         }
         .agy-user-bubble-frame::after {
           ${showMini && miniUrl ? `
           content: "" !important;
           display: block !important;
           position: absolute !important;
-          top: -46px !important;
-          right: 46px !important;
+          top: -45px !important;
+          right: 48px !important;
           left: auto !important;
           width: 44px !important;
           height: 44px !important;
@@ -491,6 +484,7 @@
         }
         .agy-user-bubble {
           position: relative !important;
+          z-index: 1 !important;
           min-height: 68px !important;
           display: flex !important;
           flex-direction: column !important;
@@ -498,9 +492,27 @@
           background: transparent !important;
           border: none !important;
           border-radius: 4px !important;
-          padding: 14px 24px 14px 38px !important;
+          padding: 20px 24px 14px 54px !important;
           color: ${textInk} !important;
-          box-shadow: inset 0 0 20px rgba(${uRgb}, 0.12) !important;
+          box-shadow: inset 0 0 20px rgba(${uRgb}, 0.14) !important;
+        }
+        .agy-user-bubble::before {
+          ${border9Url ? `
+          content: "" !important;
+          display: block !important;
+          position: absolute !important;
+          inset: -5px !important;
+          border: 5px solid transparent !important;
+          border-radius: 6px !important;
+          border-image-source: url("${border9Url}") !important;
+          border-image-slice: 96 !important;
+          border-image-width: 34px !important;
+          border-image-outset: 8px !important;
+          border-image-repeat: stretch !important;
+          pointer-events: none !important;
+          z-index: 2 !important;
+          backdrop-filter: none !important;
+          ` : 'display: none !important;'}
         }
         .agy-user-bubble * { color: ${textInk} !important; }
       `;
