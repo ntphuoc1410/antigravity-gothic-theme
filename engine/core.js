@@ -332,7 +332,22 @@
     return DEFAULT_THEME_KEY;
   }
 
+  let cachedState = null;
+  let lastAppliedCss = '';
+
+  function cloneState(st) {
+    if (!st || typeof st !== 'object') return st;
+    return {
+      ...st,
+      customPalette: st.customPalette ? { ...st.customPalette } : null,
+      companionCustom: st.companionCustom ? { ...st.companionCustom } : { idle: '', working: '', done: '' },
+      companionChar: st.companionChar ? { ...st.companionChar } : null,
+      companionSquad: Array.isArray(st.companionSquad) ? [...st.companionSquad] : []
+    };
+  }
+
   function getState() {
+    if (cachedState) return cloneState(cachedState);
     const init = window.__AGY_INITIAL_CONFIG__ || {};
     const themeName = resolveThemeKey(localStorage.getItem(STORAGE_THEME) || init.themeName, DEFAULT_THEME_KEY);
     const bubbleName = resolveThemeKey(localStorage.getItem(STORAGE_BUBBLE) || init.bubbleName, themeName);
@@ -403,7 +418,7 @@
     const clickRipple = readBool(STORAGE_CLICK_RIPPLE, init.clickRipple, false);
     const aiDonePulse = readBool(STORAGE_AI_DONE_PULSE, init.aiDonePulse, true);
 
-    return {
+    cachedState = normalizeState({
       themeName, bubbleName, inputStyle, dimming, wpEnabled, customWp,
       userAvatar, agentAvatar, glassBlur, avatarSize, avatarRadius,
       customPalette, customVideo, ambientFx, ambientDensity, composerAura,
@@ -414,7 +429,8 @@
       frameMiniPet, aiFrameStyle, aiFrameColor, inputFrameColor, companionSquad,
       aiWalkersEnabled, aiWalkerPack, aiWalkerCount,
       composerAuraStyle, typingSparkStyle, sendBurst, clickRipple, aiDonePulse
-    };
+    });
+    return cloneState(cachedState);
   }
 
   function normalizeState(raw) {
@@ -701,6 +717,7 @@
   }
 
   function persistState(st, overrides) {
+    cachedState = cloneState(st);
     window.__AGY_INITIAL_CONFIG__ = { ...st };
     try {
       localStorage.setItem(STORAGE_THEME, st.themeName);
@@ -769,6 +786,7 @@
 
   function resetConfig() {
     const prev = getState();
+    cachedState = null;
     if (prev.customVideo) {
       deleteMediaFile(prev.customVideo).catch(() => {});
     }
@@ -1549,7 +1567,7 @@
       ${auraVariantCss}
     ` : '';
 
-    styleEl.textContent = `
+    const nextCss = `
       ${wpCss}
       ${sidebarOuterCss}
       .agy-shell .bg-sidebar:not(.surface-opaque) .bg-sidebar:not(.surface-opaque),
@@ -1695,7 +1713,7 @@
         : ''}
 
       @media (max-width: 640px) {
-        .agy-user-bubble-frame::before,
+        ${st.userFrameStyle === 'theme' ? '.agy-user-bubble-frame::before,' : ''}
         .surface-composer::before {
           transform: scale(0.78);
           transform-origin: bottom right;
@@ -1726,6 +1744,10 @@
         color: ${mainTheme.primary} !important;
       }
     `.replace(/\s*\n\s*/g, ' ').replace(/\s{2,}/g, ' ').trim();
+    if (nextCss !== lastAppliedCss || styleEl.textContent !== nextCss) {
+      lastAppliedCss = nextCss;
+      styleEl.textContent = nextCss;
+    }
 
     const shell = document.querySelector('.agy-shell');
     if (_AGY.mod.fx && typeof _AGY.mod.fx.sync === 'function') {
@@ -1867,6 +1889,8 @@
       try { _AGY.mod.studio.destroy(); } catch (e) {}
     }
     window.__AGY_LAST_GLASS__ = null;
+    cachedState = null;
+    lastAppliedCss = '';
     window.__AGY_HOLE_EL__ = null;
     window.__AGY_SIDE_EL__ = null;
     window.__AGY_SIDEBAR_PANE_EL__ = null;
@@ -1911,6 +1935,7 @@
         window.electronNative.setTitleBarOverlay({ color: '#111114', symbolColor: '#f8fafc' });
       } catch (e) {}
     }
+    lastAppliedCss = '';
   }
 
   function tr(key, fallback) {
@@ -2201,7 +2226,13 @@
       }
       if (m.type === 'childList') {
         const t = m.target;
-        if (sidebarBtnExists && t && t.nodeType === 1 && t.closest && t.closest('[data-testid="agent-response"]')) {
+        if (
+          sidebarBtnExists &&
+          t &&
+          t.nodeType === 1 &&
+          t.closest &&
+          t.closest('[data-testid="agent-response"], .agy-companion-unit, .agy-ai-walker-rail, #agy-fx-canvas-v2, #agy-custom-theme-modal-dialog')
+        ) {
           continue;
         }
         relevantChildChange = true;
@@ -2287,6 +2318,7 @@
 
     window.addEventListener('load', () => scheduleTitleBarSync(), { signal: sig });
     window.addEventListener('focus', () => syncTitleBarOverlay(), { signal: sig });
+    window.addEventListener('storage', () => { cachedState = null; }, { signal: sig });
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) syncTitleBarOverlay();
     }, { signal: sig });
@@ -2326,6 +2358,8 @@
       if (stale) stale.remove();
     });
 
+    cachedState = null;
+    lastAppliedCss = '';
     window.__AGY_HOLE_EL__ = null;
     window.__AGY_SIDE_EL__ = null;
     window.__AGY_SIDEBAR_PANE_EL__ = null;

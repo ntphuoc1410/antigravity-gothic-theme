@@ -1,5 +1,8 @@
 (() => {
   if (typeof AGY !== 'object' || !AGY.mod) return;
+  if (typeof window.__AGY_STUDIO_DESTROY__ === 'function') {
+    try { window.__AGY_STUDIO_DESTROY__(); } catch (e) {}
+  }
 
   const DIALOG_ID = 'agy-custom-theme-modal-dialog';
   const STYLE_ID = 'agy-studio-style';
@@ -651,7 +654,9 @@
                 const cardTintInfo = isTintableCard && typeof fm.getDragonTintInfo === 'function'
                   ? fm.getDragonTintInfo(st, key)
                   : dragonInfo;
-                const pCol = resolveHex(st.userFrameColor, isTintableCard ? cardTintInfo.hex : (key === 'infernal' ? '#f97316' : (key === 'xianxia' ? '#5eead4' : '#a78bfa')));
+                const pCol = isTintableCard
+                  ? cardTintInfo.hex
+                  : resolveHex(st.userFrameColor, key === 'infernal' ? '#f97316' : (key === 'xianxia' ? '#5eead4' : '#a78bfa'));
                 const outerBg = key === 'theme' ? bTh.frameBg : (key === 'cyber' ? `linear-gradient(135deg,${pCol},${theme.secondary || '#a78bfa'})` : `linear-gradient(135deg,${pCol},rgba(148,163,184,0.45),${pCol})`);
                 const innerBg = key === 'theme' ? bTh.bg : 'linear-gradient(155deg, rgba(11,13,28,0.94), rgba(7,8,18,0.97))';
                 const lbl = t(`frame.user.${key}.label`);
@@ -1628,12 +1633,7 @@
     body.querySelectorAll('.agy-user-frame-card').forEach((card) => {
       card.addEventListener('click', () => {
         const key = card.dataset.uframe || 'theme';
-        const cur = AGY.getState();
-        const patch = { userFrameStyle: key };
-        if ((key === 'owl' || key === 'cat') && cur.userFrameStyle !== key) {
-          patch.dragonTint = 'original';
-        }
-        AGY.applyTheme(patch);
+        AGY.applyTheme({ userFrameStyle: key });
         render(false);
       });
     });
@@ -1675,7 +1675,15 @@
         const target = btn.dataset.target;
         const val = btn.dataset.color || 'theme';
         if (target === 'userFrameColor' || target === 'aiFrameColor' || target === 'inputFrameColor') {
-          AGY.applyTheme({ [target]: val });
+          const fm = AGY.mod.frames || {};
+          const patch = { [target]: val };
+          if (target === 'userFrameColor') {
+            const curStyle = AGY.getState().userFrameStyle;
+            if ((curStyle === 'dragon' || curStyle === 'owl' || curStyle === 'cat') && typeof fm.tintPatchFromFrameColor === 'function') {
+              Object.assign(patch, fm.tintPatchFromFrameColor(val));
+            }
+          }
+          AGY.applyTheme(patch);
           render(false);
         }
       });
@@ -1685,7 +1693,15 @@
       picker.addEventListener('input', (e) => {
         const target = picker.dataset.target;
         if (target === 'userFrameColor' || target === 'aiFrameColor' || target === 'inputFrameColor') {
-          AGY.applyTheme({ [target]: e.target.value });
+          const fm = AGY.mod.frames || {};
+          const patch = { [target]: e.target.value };
+          if (target === 'userFrameColor') {
+            const curStyle = AGY.getState().userFrameStyle;
+            if ((curStyle === 'dragon' || curStyle === 'owl' || curStyle === 'cat') && typeof fm.tintPatchFromFrameColor === 'function') {
+              Object.assign(patch, fm.tintPatchFromFrameColor(e.target.value));
+            }
+          }
+          AGY.applyTheme(patch);
         }
       });
       picker.addEventListener('change', () => render(false));
@@ -1694,7 +1710,13 @@
     body.querySelectorAll('.agy-dragon-tint-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const tint = btn.dataset.tint || 'violet';
-        AGY.applyTheme({ dragonTint: tint });
+        const fm = AGY.mod.frames || {};
+        const cur = AGY.getState();
+        const patch = { dragonTint: tint };
+        if (typeof fm.frameColorFromDragonTint === 'function') {
+          patch.userFrameColor = fm.frameColorFromDragonTint(tint, cur.dragonHue);
+        }
+        AGY.applyTheme(patch);
         render(false);
       });
     });
@@ -1705,8 +1727,14 @@
       dragonHueSlider.addEventListener('input', (e) => {
         const v = parseInt(e.target.value, 10) || 0;
         if (dragonHueVal) dragonHueVal.textContent = v + '°';
-        AGY.applyTheme({ dragonTint: 'custom', dragonHue: v });
+        const fm = AGY.mod.frames || {};
+        const patch = { dragonTint: 'custom', dragonHue: v };
+        if (typeof fm.frameColorFromDragonTint === 'function') {
+          patch.userFrameColor = fm.frameColorFromDragonTint('custom', v);
+        }
+        AGY.applyTheme(patch);
       });
+      dragonHueSlider.addEventListener('change', () => render(false));
     }
 
     const miniPetToggle = body.querySelector('#agy-frame-minipet-toggle');
@@ -2493,7 +2521,9 @@
     if (dialog) dialog.remove();
     const style = document.getElementById(STYLE_ID);
     if (style) style.remove();
+    if (window.__AGY_STUDIO_DESTROY__ === destroy) window.__AGY_STUDIO_DESTROY__ = null;
   }
 
+  window.__AGY_STUDIO_DESTROY__ = destroy;
   AGY.mod.studio = { open, close, toggle, sync, destroy };
 })();

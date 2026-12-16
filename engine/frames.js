@@ -1,5 +1,8 @@
 (() => {
   if (typeof AGY !== 'object' || !AGY.mod) return;
+  if (typeof window.__AGY_FRAMES_DESTROY__ === 'function') {
+    try { window.__AGY_FRAMES_DESTROY__(); } catch (e) {}
+  }
 
   const USER_FRAME_STYLES = ['dragon', 'owl', 'cat', 'infernal', 'xianxia', 'gothic', 'cyber', 'theme'];
   const AI_FRAME_STYLES = [
@@ -36,13 +39,13 @@
 
   const DRAGON_TINT_PRESETS = {
     original: { hex: '#cbd5e1', hue: 0, targetHue: 0, sat: 100, bri: 100, isOriginal: true, i18n: 'frame.dragon.original' },
-    violet: { hex: '#a78bfa', hue: 0, targetHue: 262, sat: 112, bri: 104, i18n: 'frame.dragon.violet' },
-    ice: { hex: '#38bdf8', hue: -62, targetHue: 200, sat: 124, bri: 112, i18n: 'frame.dragon.ice' },
-    jade: { hex: '#34d399', hue: -118, targetHue: 144, sat: 118, bri: 108, i18n: 'frame.dragon.jade' },
-    gold: { hex: '#fbbf24', hue: 145, targetHue: 47, sat: 138, bri: 118, i18n: 'frame.dragon.gold' },
-    fire: { hex: '#f97316', hue: 112, targetHue: 24, sat: 146, bri: 110, i18n: 'frame.dragon.fire' },
-    crimson: { hex: '#f43f5e', hue: 78, targetHue: 348, sat: 140, bri: 104, i18n: 'frame.dragon.crimson' },
-    silver: { hex: '#e2e8f0', hue: 0, targetHue: 220, sat: 18, bri: 132, i18n: 'frame.dragon.silver' }
+    violet:   { hex: '#a78bfa', hue: 0, targetHue: 262, sat: 112, bri: 104, sepia: 85, sepiaHue: 218, sepiaSat: 215, sepiaBri: 100, i18n: 'frame.dragon.violet' },
+    ice:      { hex: '#38bdf8', hue: -62, targetHue: 200, sat: 124, bri: 112, sepia: 86, sepiaHue: 162, sepiaSat: 230, sepiaBri: 108, i18n: 'frame.dragon.ice' },
+    jade:     { hex: '#34d399', hue: -118, targetHue: 144, sat: 118, bri: 108, sepia: 86, sepiaHue: 106, sepiaSat: 220, sepiaBri: 104, i18n: 'frame.dragon.jade' },
+    gold:     { hex: '#fbbf24', hue: 145, targetHue: 47, sat: 138, bri: 118, sepia: 86, sepiaHue: 6, sepiaSat: 235, sepiaBri: 112, i18n: 'frame.dragon.gold' },
+    fire:     { hex: '#f97316', hue: 112, targetHue: 24, sat: 146, bri: 110, sepia: 88, sepiaHue: -18, sepiaSat: 260, sepiaBri: 104, i18n: 'frame.dragon.fire' },
+    crimson:  { hex: '#f43f5e', hue: 78, targetHue: 348, sat: 140, bri: 104, sepia: 90, sepiaHue: -48, sepiaSat: 275, sepiaBri: 98, i18n: 'frame.dragon.crimson' },
+    silver:   { hex: '#e2e8f0', hue: 0, targetHue: 220, sat: 15, bri: 130, isSilver: true, i18n: 'frame.dragon.silver' }
   };
 
   function hexToRgb(hex, fallback = '167, 139, 250') {
@@ -69,6 +72,27 @@
     return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
   }
 
+  function hexToHsl(hex) {
+    const m = String(hex || '').trim().match(/^#([0-9a-fA-F]{6})$/);
+    if (!m) return { h: 262, s: 0.8, l: 0.7 };
+    const n = parseInt(m[1], 16);
+    const r = ((n >> 16) & 255) / 255;
+    const g = ((n >> 8) & 255) / 255;
+    const b = (n & 255) / 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    const l = (max + min) / 2;
+    let h = 0, s = 0;
+    if (max !== min) {
+      const d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+      else if (max === g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+      h *= 60;
+    }
+    return { h: ((h % 360) + 360) % 360, s, l };
+  }
+
   function sanitizeColorChoice(raw) {
     const s = String(raw || '').trim();
     if (!s || s === 'theme') return 'theme';
@@ -83,7 +107,6 @@
 
   function getDragonTintInfo(st, styleOverride) {
     const styleKey = styleOverride || (st && st.userFrameStyle) || 'dragon';
-    const baseHue = styleKey === 'owl' ? 198 : (styleKey === 'cat' ? 274 : 262);
     const defaultHex = styleKey === 'owl' ? '#38bdf8' : (styleKey === 'cat' ? '#c084fc' : '#a78bfa');
     const tintKey = String(st && st.dragonTint || 'violet');
     if (tintKey === 'original') {
@@ -96,27 +119,79 @@
     }
     if (tintKey === 'custom') {
       const hue = Number.isFinite(Number(st.dragonHue)) ? Math.max(0, Math.min(360, Number(st.dragonHue))) : 0;
-      const hex = hueToHex(baseHue + hue);
+      const targetHue = (262 + hue) % 360;
+      const hex = hueToHex(targetHue);
       const rgb = hexToRgb(hex);
+      const sepiaHue = Math.round(((targetHue - 38 + 540) % 360) - 180);
+      const baseFilter = styleKey === 'dragon'
+        ? `hue-rotate(${hue}deg) saturate(122%) brightness(108%)`
+        : `sepia(86%) hue-rotate(${sepiaHue}deg) saturate(225%) brightness(105%)`;
       return {
         key: 'custom', hex, rgb, hue, sat: 122, bri: 108,
-        borderFilterCss: `hue-rotate(${hue}deg) saturate(122%) brightness(108%)`,
-        filterCss: `hue-rotate(${hue}deg) saturate(122%) brightness(108%) drop-shadow(0 2px 10px rgba(${rgb}, 0.52))`
+        borderFilterCss: baseFilter,
+        filterCss: `${baseFilter} drop-shadow(0 2px 10px rgba(${rgb}, 0.52))`
       };
     }
     const preset = DRAGON_TINT_PRESETS[tintKey] || DRAGON_TINT_PRESETS.violet;
-    const hueShift = styleKey === 'dragon'
-      ? preset.hue
-      : (((preset.targetHue - baseHue + 540) % 360) - 180);
     const rgb = hexToRgb(preset.hex);
+    if (preset.isSilver) {
+      const baseFilter = 'saturate(15%) brightness(130%) contrast(105%)';
+      return {
+        key: 'silver', hex: preset.hex, rgb, hue: 0, sat: preset.sat, bri: preset.bri,
+        borderFilterCss: baseFilter,
+        filterCss: `${baseFilter} drop-shadow(0 2px 10px rgba(${rgb}, 0.52))`
+      };
+    }
+    const baseFilter = styleKey === 'dragon'
+      ? `hue-rotate(${preset.hue}deg) saturate(${preset.sat}%) brightness(${preset.bri}%)`
+      : `sepia(${preset.sepia}%) hue-rotate(${preset.sepiaHue}deg) saturate(${preset.sepiaSat}%) brightness(${preset.sepiaBri}%)`;
     return {
       key: tintKey in DRAGON_TINT_PRESETS ? tintKey : 'violet',
-      hex: preset.hex, rgb, hue: hueShift, sat: preset.sat, bri: preset.bri,
-      borderFilterCss: (hueShift === 0 && preset.sat === 100 && preset.bri === 100)
-        ? 'none'
-        : `hue-rotate(${hueShift}deg) saturate(${preset.sat}%) brightness(${preset.bri}%)`,
-      filterCss: `hue-rotate(${hueShift}deg) saturate(${preset.sat}%) brightness(${preset.bri}%) drop-shadow(0 2px 10px rgba(${rgb}, 0.52))`
+      hex: preset.hex, rgb, hue: preset.hue, sat: preset.sat, bri: preset.bri,
+      borderFilterCss: baseFilter,
+      filterCss: `${baseFilter} drop-shadow(0 2px 10px rgba(${rgb}, 0.52))`
     };
+  }
+
+  function tintPatchFromFrameColor(rawColor) {
+    const c = sanitizeColorChoice(rawColor);
+    if (c === 'theme') return { dragonTint: 'original' };
+    const map = {
+      '#a78bfa': 'violet',
+      '#7dd3fc': 'ice',
+      '#38bdf8': 'ice',
+      '#34d399': 'jade',
+      '#fbbf24': 'gold',
+      '#f97316': 'fire',
+      '#ef4444': 'crimson',
+      '#f43f5e': 'crimson',
+      '#e2e8f0': 'silver'
+    };
+    if (map[c]) return { dragonTint: map[c] };
+    const { h, s } = hexToHsl(c);
+    if (s < 0.14) return { dragonTint: 'silver' };
+    const dragonHue = Math.round(((h - 262) % 360 + 360) % 360);
+    return { dragonTint: 'custom', dragonHue };
+  }
+
+  function frameColorFromDragonTint(tintKey, dragonHue) {
+    const k = String(tintKey || 'original');
+    if (k === 'original') return 'theme';
+    const map = {
+      violet: '#a78bfa',
+      ice: '#7dd3fc',
+      jade: '#34d399',
+      gold: '#fbbf24',
+      fire: '#f97316',
+      crimson: '#ef4444',
+      silver: '#e2e8f0'
+    };
+    if (map[k]) return map[k];
+    if (k === 'custom') {
+      const hue = Number.isFinite(Number(dragonHue)) ? Number(dragonHue) : 0;
+      return hueToHex(262 + hue);
+    }
+    return 'theme';
   }
 
   function getFrameAsset(key) {
@@ -996,7 +1071,6 @@
         bottom: 0;
         width: 22px;
         height: 22px;
-        will-change: transform;
       }
       .agy-px-sprite {
         display: block;
@@ -1004,7 +1078,14 @@
         height: 22px;
         image-rendering: pixelated;
         filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55));
-        will-change: transform;
+      }
+      .agy-ai-walker-rail[data-agy-offscreen="1"] .agy-px-mover,
+      .agy-ai-walker-rail[data-agy-offscreen="1"] .agy-px-flip,
+      .agy-ai-walker-rail[data-agy-offscreen="1"] .agy-px-sprite,
+      .agy-shell[data-agy-motion-paused="1"] .agy-px-mover,
+      .agy-shell[data-agy-motion-paused="1"] .agy-px-flip,
+      .agy-shell[data-agy-motion-paused="1"] .agy-px-sprite {
+        animation-play-state: paused !important;
       }
       .agy-px-lane-0 .agy-px-mover { animation: agyPxMove0 var(--agy-px-dur, 20s) linear infinite; animation-delay: var(--agy-px-delay, 0s); }
       .agy-px-lane-0 .agy-px-flip { animation: agyPxFlip0 var(--agy-px-dur, 20s) step-end infinite; animation-delay: var(--agy-px-delay, 0s); }
@@ -1062,7 +1143,80 @@
     `;
   }
 
+  const WALKER_PREWAKE_MARGIN = '1400px 0px';
+  let walkerObservers = new Map();
+  let cardObserverRoot = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+
+  function findScrollContainer(el) {
+    let cur = el && el.parentElement;
+    let firstScrollableStyle = null;
+    while (cur && cur !== document.documentElement) {
+      try {
+        const oy = window.getComputedStyle(cur).overflowY;
+        if (oy === 'auto' || oy === 'scroll' || oy === 'overlay') {
+          if (!firstScrollableStyle) firstScrollableStyle = cur;
+          if (cur.scrollHeight > cur.clientHeight + 8) return cur;
+        }
+      } catch (e) {}
+      cur = cur.parentElement;
+    }
+    return firstScrollableStyle || null;
+  }
+
+  function getWalkerObserverEntry(rootEl) {
+    const key = rootEl || null;
+    if (walkerObservers.has(key)) return walkerObservers.get(key);
+    if (typeof IntersectionObserver === 'undefined') return null;
+    const io = new IntersectionObserver((entries) => {
+      for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i];
+        const card = entry.target;
+        const rail = card && card.querySelector(':scope > .agy-ai-walker-rail');
+        if (!rail || !rail.dataset) continue;
+        if (entry.isIntersecting) {
+          if (rail.dataset.agyOffscreen) delete rail.dataset.agyOffscreen;
+        } else {
+          if (rail.dataset.agyOffscreen !== '1') rail.dataset.agyOffscreen = '1';
+        }
+      }
+    }, { root: key, rootMargin: WALKER_PREWAKE_MARGIN, threshold: 0 });
+    const obj = { io, cards: typeof WeakSet !== 'undefined' ? new WeakSet() : null };
+    walkerObservers.set(key, obj);
+    return obj;
+  }
+
+  function observeWalkerCard(card, forceReobserve) {
+    if (!card || typeof IntersectionObserver === 'undefined') return;
+    const rootEl = findScrollContainer(card);
+    if (cardObserverRoot && cardObserverRoot.has(card)) {
+      const prevRoot = cardObserverRoot.get(card);
+      if (prevRoot !== rootEl) {
+        const prevEntry = walkerObservers.get(prevRoot);
+        if (prevEntry) {
+          try { prevEntry.io.unobserve(card); } catch (e) {}
+          if (prevEntry.cards) prevEntry.cards.delete(card);
+        }
+      }
+    }
+    const entry = getWalkerObserverEntry(rootEl);
+    if (!entry) return;
+    if (forceReobserve && entry.cards && entry.cards.has(card)) {
+      try { entry.io.unobserve(card); } catch (e) {}
+      entry.cards.delete(card);
+    }
+    if (!entry.cards || !entry.cards.has(card)) {
+      if (entry.cards) entry.cards.add(card);
+      if (cardObserverRoot) cardObserverRoot.set(card, rootEl);
+      try { entry.io.observe(card); } catch (e) {}
+    }
+  }
+
   function destroyAiWalkers() {
+    walkerObservers.forEach((entry) => {
+      try { entry.io.disconnect(); } catch (e) {}
+    });
+    walkerObservers.clear();
+    cardObserverRoot = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
     if (typeof document === 'undefined') return;
     document.querySelectorAll('.agy-ai-walker-rail').forEach((n) => n.remove());
   }
@@ -1084,7 +1238,10 @@
     for (let idx = 0; idx < cards.length; idx++) {
       const card = cards[idx];
       const existing = card.querySelector(':scope > .agy-ai-walker-rail');
-      if (existing && existing.dataset.sig === sig) continue;
+      if (existing && existing.dataset.sig === sig) {
+        observeWalkerCard(card, false);
+        continue;
+      }
       if (existing) existing.remove();
 
       const rail = document.createElement('div');
@@ -1117,8 +1274,17 @@
       }
 
       card.appendChild(rail);
+      observeWalkerCard(card, true);
     }
   }
+
+  function destroyFrames() {
+    destroyAiWalkers();
+    if (window.__AGY_FRAMES_DESTROY__ === destroyFrames) {
+      window.__AGY_FRAMES_DESTROY__ = null;
+    }
+  }
+  window.__AGY_FRAMES_DESTROY__ = destroyFrames;
 
   function buildFramesCss(st, mainTheme, bubbleTheme, ctx) {
     return [
@@ -1139,6 +1305,8 @@
     sanitizeColorChoice,
     resolveAccentHex,
     getDragonTintInfo,
+    tintPatchFromFrameColor,
+    frameColorFromDragonTint,
     getFrameAsset,
     getTerrainStripUrl,
     buildFramesCss,

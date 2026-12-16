@@ -31,6 +31,7 @@
   let lastSendBurstTs = 0, lastDonePulseTs = 0;
   let currentHoleClip = '', userPaused = false;
   let canvasW = 0, canvasH = 0, canvasDpr = 1, activeSparkCount = 0, activeRingCount = 0;
+  let cachedCanvas = null, cachedCtx = null, lastStyleText = '';
   let particles = [];
   let themeColors = {
     primary: '#fbbf24', secondary: '#38bdf8', isLight: false,
@@ -77,7 +78,7 @@
     const pRgb = hexToRgbCss(themeColors.primary, '251, 191, 36');
     const sRgb = hexToRgbCss(themeColors.secondary, '56, 189, 248');
     const op = themeColors.isLight ? '0.26' : '0.34';
-    el.textContent = `
+    const nextCss = `
       #${VIDEO_ID} { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; z-index:0; pointer-events:none; clip-path:var(--agy-hole-clip, none); }
       #${AURORA_ID} { position:absolute; inset:0; z-index:1; pointer-events:none; overflow:hidden; clip-path:var(--agy-hole-clip, none); }
       #${AURORA_ID} .agy-aurora-band { position:absolute; width:120%; height:68%; left:-10%; opacity:${op}; will-change:transform, opacity; }
@@ -108,6 +109,10 @@
       #${PAUSE_BTN_ID} { position:fixed; right:14px; bottom:14px; z-index:42; display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 10px; border-radius:999px; border:1px solid ${themeColors.borderColor}; background:${themeColors.modalBg}; color:${themeColors.uiTextColor}; font-size:11px; font-weight:500; line-height:1; cursor:pointer; opacity:0.76; transition:opacity 0.16s ease; }
       #${PAUSE_BTN_ID}:hover, #${PAUSE_BTN_ID}:focus-visible { opacity:1; outline:2px solid ${themeColors.primary}; outline-offset:2px; }
     `;
+    if (nextCss !== lastStyleText || el.textContent !== nextCss) {
+      lastStyleText = nextCss;
+      el.textContent = nextCss;
+    }
   }
 
   function applyHoleToElements() {
@@ -120,22 +125,41 @@
     }
   }
 
+  function getCanvasAndCtx() {
+    if (!cachedCanvas || !cachedCanvas.isConnected) {
+      cachedCanvas = document.getElementById(CANVAS_ID);
+      cachedCtx = null;
+    }
+    if (!cachedCanvas) return null;
+    if (!cachedCtx) {
+      cachedCtx = cachedCanvas.getContext('2d', { alpha: true, desynchronized: true }) || cachedCanvas.getContext('2d');
+    }
+    return cachedCtx ? { canvas: cachedCanvas, ctx: cachedCtx } : null;
+  }
+
   function resizeCanvas() {
-    const canvas = document.getElementById(CANVAS_ID);
+    const canvas = (cachedCanvas && cachedCanvas.isConnected) ? cachedCanvas : document.getElementById(CANVAS_ID);
     if (!canvas || !activeShell) return;
+    cachedCanvas = canvas;
     const rect = activeShell.getBoundingClientRect();
     canvasW = Math.max(1, Math.round(rect.width || window.innerWidth || 1280));
     canvasH = Math.max(1, Math.round(rect.height || window.innerHeight || 800));
     canvasDpr = Math.min(1.5, window.devicePixelRatio || 1);
-    canvas.width = Math.round(canvasW * canvasDpr);
-    canvas.height = Math.round(canvasH * canvasDpr);
+    const nextW = Math.round(canvasW * canvasDpr);
+    const nextH = Math.round(canvasH * canvasDpr);
+    if (canvas.width !== nextW || canvas.height !== nextH) {
+      canvas.width = nextW;
+      canvas.height = nextH;
+    }
+    if (!cachedCtx) {
+      cachedCtx = canvas.getContext('2d', { alpha: true, desynchronized: true }) || canvas.getContext('2d');
+    }
   }
 
   function clearCanvas() {
-    const canvas = document.getElementById(CANVAS_ID);
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    const pair = getCanvasAndCtx();
+    if (!pair) return;
+    const { ctx } = pair;
     ctx.setTransform(canvasDpr, 0, 0, canvasDpr, 0, 0);
     ctx.clearRect(0, 0, canvasW, canvasH);
   }
@@ -508,9 +532,9 @@
 
   function stepFrame(ts) {
     rafId = 0;
-    const canvas = document.getElementById(CANVAS_ID);
+    const pair = getCanvasAndCtx();
     const hasParticles = CANVAS_MODES.has(activeMode) && particles.length > 0;
-    if (!canvas || isEffectivelyPaused()) return;
+    if (!pair || isEffectivelyPaused()) return;
     if (!hasParticles && activeSparkCount <= 0 && activeRingCount <= 0) {
       clearCanvas();
       return;
@@ -521,8 +545,7 @@
     }
     const dt = lastTs ? Math.min(0.08, (ts - lastTs) / 1000) : 0.033;
     lastTs = ts;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    const { ctx } = pair;
     ctx.setTransform(canvasDpr, 0, 0, canvasDpr, 0, 0);
     ctx.clearRect(0, 0, canvasW, canvasH);
 
@@ -633,11 +656,13 @@
         } else if (activeMode === 'sakura') {
           p.x += (p.vx + Math.sin(p.phase) * 16) * dt; p.y += p.vy * dt; p.rot += p.vrot * dt;
           if (p.y > canvasH + 14 || p.x > canvasW + 18) { seedParticle(p, 'sakura', false); p.x = Math.random() * canvasW - 40; }
-          ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot);
-          ctx.scale(1, 0.55 + 0.45 * Math.abs(Math.cos(p.phase)));
+          const cos = Math.cos(p.rot);
+          const sin = Math.sin(p.rot);
+          const sy = 0.55 + 0.45 * Math.abs(Math.cos(p.phase));
+          ctx.setTransform(cos * canvasDpr, sin * canvasDpr, -sin * sy * canvasDpr, cos * sy * canvasDpr, p.x * canvasDpr, p.y * canvasDpr);
           ctx.globalAlpha = p.alpha; ctx.fillStyle = p.tint ? '#f9a8d4' : sakuraA;
           ctx.beginPath(); ctx.ellipse(0, 0, p.r, p.r * 0.55, 0, 0, Math.PI * 2); ctx.fill();
-          ctx.restore();
+          ctx.setTransform(canvasDpr, 0, 0, canvasDpr, 0, 0);
         } else if (activeMode === 'snow') {
           p.x += (p.vx + Math.sin(p.phase) * 18) * dt; p.y += p.vy * dt;
           if (p.y > canvasH + 10) seedParticle(p, 'snow', false);
@@ -820,6 +845,10 @@
   function syncPlaybackState() {
     const paused = isEffectivelyPaused();
     if (paused) stopRaf(); else ensureRafRunning();
+    const shell = (activeShell && activeShell.isConnected) ? activeShell : document.querySelector('.agy-shell');
+    if (shell) {
+      if (paused) shell.dataset.agyMotionPaused = '1'; else delete shell.dataset.agyMotionPaused;
+    }
     const aurora = document.getElementById(AURORA_ID);
     if (aurora) {
       if (paused) aurora.dataset.agyPaused = '1'; else delete aurora.dataset.agyPaused;
@@ -973,6 +1002,7 @@
     } else {
       stopRaf(); particles = [];
       if (canvas) canvas.remove();
+      cachedCanvas = null; cachedCtx = null;
       if (ro) { try { ro.disconnect(); } catch (e) {} ro = null; }
     }
 
@@ -1006,11 +1036,15 @@
     if (ro) { try { ro.disconnect(); } catch (e) {} ro = null; }
     if (ac) { try { ac.abort(); } catch (e) {} ac = null; }
     particles = []; activeSparkCount = 0; activeRingCount = 0;
+    cachedCanvas = null; cachedCtx = null; lastStyleText = '';
     for (let i = 0; i < MAX_SPARKS; i++) sparkPool[i].active = false;
     for (let i = 0; i < MAX_RINGS; i++) ringPool[i].active = false;
     activeMode = 'off'; activeVideoName = ''; activeVideoUrl = '';
     sparksEnabled = false; sendBurstEnabled = true; clickRippleEnabled = false; aiDonePulseEnabled = true;
+    if (activeShell && activeShell.dataset) delete activeShell.dataset.agyMotionPaused;
     activeShell = null;
+    const shellEl = document.querySelector('.agy-shell');
+    if (shellEl && shellEl.dataset) delete shellEl.dataset.agyMotionPaused;
     for (const id of [CANVAS_ID, 'agy-fx-canvas', AURORA_ID, MIST_ID, VIDEO_ID, PAUSE_BTN_ID, STYLE_ID]) {
       const el = document.getElementById(id);
       if (el) el.remove();

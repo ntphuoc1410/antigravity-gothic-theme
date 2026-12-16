@@ -1,5 +1,8 @@
 (() => {
   if (typeof AGY !== 'object' || !AGY.mod) return;
+  if (typeof window.__AGY_COMPANION_DESTROY__ === 'function') {
+    try { window.__AGY_COMPANION_DESTROY__(); } catch (e) {}
+  }
 
   const ROOT_ID = 'agy-companion-root';
   const UNIT_CLASS = 'agy-companion-unit';
@@ -76,9 +79,14 @@
   let sleepTimer = 0, doneTimer = 0, previewTimer = 0, posRaf = 0, patrolRaf = 0, patrolLastTs = 0;
   let dragState = null, cornerPos = null;
   let freePositions = null;
+  let cachedComposerTrack = null;
+  let lastStyleText = '';
   const preloadedPacks = new Set();
 
   const clamp = (v, min, max) => (v < min ? min : v > max ? max : v);
+  const setAttrIfChanged = (el, key, val) => {
+    if (el && el.dataset && el.dataset[key] !== val) el.dataset[key] = val;
+  };
   const prefersReducedMotion = () => {
     try { return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; }
   };
@@ -399,7 +407,7 @@
     const borderColor = t.borderColor || 'rgba(56, 189, 248, 0.36)';
     const textColor = t.uiTextColor || t.textColor || '#f1f5f9';
 
-    el.textContent = `
+    const nextCss = `
       .${UNIT_CLASS} { --agy-pet-primary:${primary}; --agy-pet-secondary:${secondary}; --agy-pet-size:${size}px; position:fixed; top:0; left:0; z-index:44; width:var(--agy-pet-size); height:var(--agy-pet-size); user-select:none; touch-action:none; pointer-events:auto; will-change:transform; }
       .${UNIT_CLASS} .agy-pet-stage { position:relative; width:100%; height:100%; cursor:pointer; border:0; padding:0; background:transparent; display:block; transition:transform 0.18s ease; }
       .${UNIT_CLASS}[data-dock="corner"] .agy-pet-stage { cursor:grab; }
@@ -541,6 +549,10 @@
       @keyframes agyPetBubblePulse { 0%,100%{transform:scale(0.68);opacity:0.72;} 50%{transform:scale(1.18);opacity:0.98;} }
       @keyframes agyPetZzzFloat { 0%{transform:translate3d(0,3px,0) scale(0.75);opacity:0.15;} 45%{transform:translate3d(3px,-6px,0) scale(1.05);opacity:0.98;} 100%{transform:translate3d(6px,-14px,0) scale(0.9);opacity:0;} }
     `;
+    if (nextCss !== lastStyleText || el.textContent !== nextCss) {
+      lastStyleText = nextCss;
+      el.textContent = nextCss;
+    }
   }
 
   function showUnitBubble(unit, text, ms) {
@@ -653,8 +665,8 @@
     if (!unit || !unit.el) return;
     const nativeDir = NATIVE_FACING[unit.preset] || 'right';
     unit.dir = walkDir;
-    unit.el.dataset.dir = walkDir;
-    unit.el.dataset.flip = (walkDir !== nativeDir) ? '1' : '0';
+    setAttrIfChanged(unit.el, 'dir', walkDir);
+    setAttrIfChanged(unit.el, 'flip', (walkDir !== nativeDir) ? '1' : '0');
   }
 
   function resolveMinimumSpacing(track) {
@@ -685,7 +697,7 @@
     for (let i = 0; i < sorted.length; i++) {
       const u = sorted[i];
       u.x = clamp(u.x, track.left, track.right);
-      u.el.dataset.side = u.x < mid ? 'left' : 'right';
+      setAttrIfChanged(u.el, 'side', u.x < mid ? 'left' : 'right');
       const ly = Math.round(track.y + (u.laneOff || 0));
       const key = `${Math.round(u.x)},${ly}`;
       if (key !== u.lastPosKey) {
@@ -693,6 +705,14 @@
         u.el.style.transform = `translate3d(${Math.round(u.x)}px, ${ly}px, 0)`;
       }
     }
+  }
+
+  function hasAnyPatrollingUnit() {
+    for (let i = 0; i < squadUnits.length; i++) {
+      const u = squadUnits[i];
+      if (u && u.el && getEffectiveUnitMode(u) === 'idle') return true;
+    }
+    return false;
   }
 
   function setGlobalMode(nextMode) {
@@ -706,12 +726,13 @@
       u.asleep = (nextMode === 'sleeping');
       if (!u.pokeLock && u.el) {
         const eff = getEffectiveUnitMode(u);
-        u.el.dataset.mode = eff;
+        setAttrIfChanged(u.el, 'mode', eff);
         const stage = u.el.querySelector('.agy-pet-stage');
         if (stage) stage.title = u.asleep ? tr('comp.wakeHint', 'Click to wake up') : '';
         if (u.preset === 'custom' || ILLUSTRATED_PACKS.has(u.preset)) renderUnitVisual(u);
       }
     }
+    if (hasAnyPatrollingUnit()) startPatrol();
   }
 
   function resetSleepTimer() {
@@ -723,7 +744,7 @@
     }, SLEEP_MS);
   }
 
-  function getComposerTrack() {
+  function refreshComposerTrack() {
     const vw = window.innerWidth || 1280, vh = window.innerHeight || 800;
     const maxX = Math.max(8, vw - size - 8), maxY = Math.max(8, vh - size - 8);
     const shell = document.querySelector('.agy-shell');
@@ -731,17 +752,28 @@
       try { if (observedShell) ro.unobserve(observedShell); ro.observe(shell); observedShell = shell; } catch (e) {}
     }
     const composer = document.querySelector('.surface-composer');
-    if (!composer) return null;
+    if (!composer) {
+      cachedComposerTrack = null;
+      return null;
+    }
     if (ro && observedComposer !== composer) {
       try { if (observedComposer) ro.unobserve(observedComposer); ro.observe(composer); observedComposer = composer; } catch (e) {}
     }
     const r = composer.getBoundingClientRect();
-    if (r.width <= 40 || r.height <= 10) return null;
+    if (r.width <= 40 || r.height <= 10) {
+      cachedComposerTrack = null;
+      return null;
+    }
     const left = clamp(r.left + 16, 8, maxX);
     const right = clamp(r.right - size - 18, left, maxX);
     const yOffset = TERRAIN_INPUT_STYLES.has(currentInputStyle) ? 1 : 6;
     const y = clamp(r.top - size + yOffset, 8, maxY);
-    return { left, right, y };
+    cachedComposerTrack = { left, right, y };
+    return cachedComposerTrack;
+  }
+
+  function getComposerTrack() {
+    return cachedComposerTrack || refreshComposerTrack();
   }
 
   function isSameSurface(a, b) {
@@ -821,7 +853,7 @@
     for (let i = 0; i < squadUnits.length; i++) {
       const u = squadUnits[i];
       u.walking = false;
-      if (u.el) u.el.dataset.walking = '0';
+      if (u.el) setAttrIfChanged(u.el, 'walking', '0');
     }
   }
 
@@ -829,6 +861,15 @@
     patrolRaf = 0;
     if (!enabled || document.hidden || prefersReducedMotion() || squadUnits.length === 0) {
       stopPatrol();
+      return;
+    }
+    if (!hasAnyPatrollingUnit()) {
+      for (let i = 0; i < squadUnits.length; i++) {
+        const u = squadUnits[i];
+        u.walking = false;
+        if (u.el) setAttrIfChanged(u.el, 'walking', '0');
+      }
+      patrolLastTs = 0;
       return;
     }
     if (patrolLastTs && ts - patrolLastTs < PATROL_FRAME_MS) {
@@ -843,7 +884,7 @@
     if (dock === 'composer' && (!composerTrack || (composerTrack.right - composerTrack.left) < 24)) {
       for (let i = 0; i < squadUnits.length; i++) {
         const u = squadUnits[i];
-        if (u.walking) { u.walking = false; if (u.el) u.el.dataset.walking = '0'; }
+        if (u.walking) { u.walking = false; if (u.el) setAttrIfChanged(u.el, 'walking', '0'); }
       }
       patrolRaf = requestAnimationFrame(stepPatrol);
       return;
@@ -854,7 +895,7 @@
       if (!u.el) continue;
       const track = getUnitTrack(u, i, composerTrack, vw, vh);
       if (!track || (track.right - track.left) < 16) {
-        if (u.walking) { u.walking = false; u.el.dataset.walking = '0'; }
+        if (u.walking) { u.walking = false; setAttrIfChanged(u.el, 'walking', '0'); }
         continue;
       }
       const span = track.right - track.left;
@@ -869,12 +910,12 @@
 
       const uMode = getEffectiveUnitMode(u);
       if (uMode !== 'idle' || u.hoverPaused || (dragState && dragState.unit === u)) {
-        if (u.walking) { u.walking = false; u.el.dataset.walking = '0'; }
+        if (u.walking) { u.walking = false; setAttrIfChanged(u.el, 'walking', '0'); }
         continue;
       }
 
       if (ts < u.pauseUntil) {
-        if (u.walking) { u.walking = false; u.el.dataset.walking = '0'; }
+        if (u.walking) { u.walking = false; setAttrIfChanged(u.el, 'walking', '0'); }
         continue;
       }
 
@@ -882,7 +923,7 @@
       if (Math.abs(dx) <= 2) {
         u.x = u.targetX;
         u.walking = false;
-        u.el.dataset.walking = '0';
+        setAttrIfChanged(u.el, 'walking', '0');
         u.pauseUntil = ts + 1800 + Math.random() * 2400;
         u.targetX = pickNextPatrolTarget(u, track);
       } else {
@@ -892,9 +933,9 @@
         u.laneOff = (u.laneOff || 0) + (lt - (u.laneOff || 0)) * Math.min(1, dt * 9);
         const walkDir = dx < 0 ? 'left' : 'right';
         u.walking = true;
-        u.el.dataset.walking = '1';
+        setAttrIfChanged(u.el, 'walking', '1');
         applyFacing(u, walkDir);
-        u.el.dataset.side = u.x < mid ? 'left' : 'right';
+        setAttrIfChanged(u.el, 'side', u.x < mid ? 'left' : 'right');
         const ly = Math.round(track.y + (u.laneOff || 0));
         const key = `${Math.round(u.x)},${ly}`;
         if (key !== u.lastPosKey) {
@@ -908,7 +949,7 @@
   }
 
   function startPatrol() {
-    if (!enabled || document.hidden || prefersReducedMotion()) {
+    if (!enabled || document.hidden || prefersReducedMotion() || !hasAnyPatrollingUnit()) {
       stopPatrol();
       return;
     }
@@ -924,21 +965,21 @@
     const vw = window.innerWidth || 1280, vh = window.innerHeight || 800;
 
     if (dock === 'composer') {
-      const track = getComposerTrack();
+      const track = refreshComposerTrack();
       if (!track) return;
       const span = track.right - track.left;
       const mid = (track.left + track.right) * 0.45;
       for (let i = 0; i < squadUnits.length; i++) {
         const u = squadUnits[i];
         if (!u.el) continue;
-        u.el.dataset.dock = 'composer';
+        setAttrIfChanged(u.el, 'dock', 'composer');
         if (!Number.isFinite(u.x)) {
           const frac = squadUnits.length > 1 ? i / (squadUnits.length - 1) : 1;
           u.x = track.left + span * frac;
         }
         u.x = clamp(u.x, track.left, track.right);
         applyFacing(u, u.dir || (i % 2 === 0 ? 'left' : 'right'));
-        u.el.dataset.side = u.x < mid ? 'left' : 'right';
+        setAttrIfChanged(u.el, 'side', u.x < mid ? 'left' : 'right');
         const ly = Math.round(track.y + (u.laneOff || 0));
         const key = `${Math.round(u.x)},${ly}`;
         if (key !== u.lastPosKey) {
@@ -952,14 +993,14 @@
       for (let i = 0; i < squadUnits.length; i++) {
         const u = squadUnits[i];
         if (!u.el) continue;
-        u.el.dataset.dock = 'corner';
+        setAttrIfChanged(u.el, 'dock', 'corner');
         const track = getUnitTrack(u, i, null, vw, vh);
         u.x = clamp(u.x, track.left, track.right);
         u.anchorX = clamp(u.anchorX, 8, maxX);
         u.anchorY = clamp(u.anchorY, 8, maxY);
         u.freeY = u.anchorY;
         applyFacing(u, u.dir || (i % 2 === 0 ? 'left' : 'right'));
-        u.el.dataset.side = u.x < (vw * 0.45) ? 'left' : 'right';
+        setAttrIfChanged(u.el, 'side', u.x < (vw * 0.45) ? 'left' : 'right');
         const key = `${Math.round(u.x)},${Math.round(track.y)}`;
         if (key !== u.lastPosKey) {
           u.lastPosKey = key;
@@ -1093,45 +1134,6 @@
       }
     }, { signal: sig });
 
-    window.addEventListener('pointermove', (e) => {
-      if (!dragState || dragState.unit !== unit || dragState.id !== e.pointerId || dock !== 'corner') return;
-      const dx = e.clientX - dragState.startX, dy = e.clientY - dragState.startY;
-      if (!dragState.moved && Math.hypot(dx, dy) > 5) dragState.moved = true;
-      if (dragState.moved) {
-        const vw = window.innerWidth || 1280, vh = window.innerHeight || 800;
-        const maxX = Math.max(8, vw - size - 8), maxY = Math.max(8, vh - size - 8);
-        unit.walking = false;
-        el.dataset.dragging = '1';
-        el.dataset.walking = '0';
-        unit.x = clamp(dragState.baseX + dx, 8, maxX);
-        unit.anchorX = unit.x;
-        unit.anchorY = clamp(dragState.baseY + dy, 8, maxY);
-        unit.freeY = unit.anchorY;
-        el.dataset.side = unit.x < (vw * 0.45) ? 'left' : 'right';
-        unit.lastPosKey = `${Math.round(unit.x)},${Math.round(unit.anchorY)}`;
-        el.style.transform = `translate3d(${Math.round(unit.x)}px, ${Math.round(unit.anchorY)}px, 0)`;
-      }
-    }, { signal: sig });
-
-    const finishDrag = (e) => {
-      if (!dragState || dragState.unit !== unit || (e && e.pointerId !== undefined && dragState.id !== e.pointerId)) return;
-      const moved = dragState.moved;
-      const idx = dragState.idx;
-      unit.justDragged = moved;
-      if (moved) setTimeout(() => { unit.justDragged = false; }, 0);
-      dragState = null;
-      delete el.dataset.dragging;
-      if (moved && dock === 'corner') {
-        saveFreePositions();
-        const nowTs = typeof performance !== 'undefined' ? performance.now() : 0;
-        unit.pauseUntil = nowTs + 700;
-        const vw = window.innerWidth || 1280, vh = window.innerHeight || 800;
-        unit.targetX = pickNextPatrolTarget(unit, getUnitTrack(unit, idx, null, vw, vh));
-      }
-    };
-    window.addEventListener('pointerup', finishDrag, { signal: sig });
-    window.addEventListener('pointercancel', finishDrag, { signal: sig });
-
     stage.addEventListener('click', () => {
       if (unit.justDragged) { unit.justDragged = false; return; }
       pokeUnit(unit);
@@ -1154,6 +1156,47 @@
       else if (enabled) startPatrol();
     }, { signal: sig });
     window.addEventListener('resize', schedulePositions, { passive: true, signal: sig });
+    window.addEventListener('pointermove', (e) => {
+      if (!dragState || !dragState.unit || !dragState.unit.el || dragState.id !== e.pointerId || dock !== 'corner') return;
+      const unit = dragState.unit;
+      const el = unit.el;
+      const dx = e.clientX - dragState.startX, dy = e.clientY - dragState.startY;
+      if (!dragState.moved && Math.hypot(dx, dy) > 5) dragState.moved = true;
+      if (dragState.moved) {
+        const vw = window.innerWidth || 1280, vh = window.innerHeight || 800;
+        const maxX = Math.max(8, vw - size - 8), maxY = Math.max(8, vh - size - 8);
+        unit.walking = false;
+        setAttrIfChanged(el, 'dragging', '1');
+        setAttrIfChanged(el, 'walking', '0');
+        unit.x = clamp(dragState.baseX + dx, 8, maxX);
+        unit.anchorX = unit.x;
+        unit.anchorY = clamp(dragState.baseY + dy, 8, maxY);
+        unit.freeY = unit.anchorY;
+        setAttrIfChanged(el, 'side', unit.x < (vw * 0.45) ? 'left' : 'right');
+        unit.lastPosKey = `${Math.round(unit.x)},${Math.round(unit.anchorY)}`;
+        el.style.transform = `translate3d(${Math.round(unit.x)}px, ${Math.round(unit.anchorY)}px, 0)`;
+      }
+    }, { signal: sig });
+    const finishDrag = (e) => {
+      if (!dragState || !dragState.unit || !dragState.unit.el || (e && e.pointerId !== undefined && dragState.id !== e.pointerId)) return;
+      const unit = dragState.unit;
+      const el = unit.el;
+      const moved = dragState.moved;
+      const idx = dragState.idx;
+      unit.justDragged = moved;
+      if (moved) setTimeout(() => { unit.justDragged = false; }, 0);
+      dragState = null;
+      delete el.dataset.dragging;
+      if (moved && dock === 'corner') {
+        saveFreePositions();
+        const nowTs = typeof performance !== 'undefined' ? performance.now() : 0;
+        unit.pauseUntil = nowTs + 700;
+        const vw = window.innerWidth || 1280, vh = window.innerHeight || 800;
+        unit.targetX = pickNextPatrolTarget(unit, getUnitTrack(unit, idx, null, vw, vh));
+      }
+    };
+    window.addEventListener('pointerup', finishDrag, { signal: sig });
+    window.addEventListener('pointercancel', finishDrag, { signal: sig });
     if (typeof ResizeObserver !== 'undefined') ro = new ResizeObserver(schedulePositions);
   }
 
@@ -1360,6 +1403,7 @@
     enabled = false; globalMode = 'idle'; previewLock = false; dragState = null;
     companionChar = null; squadList = [];
     observedComposer = null; observedShell = null;
+    cachedComposerTrack = null; lastStyleText = '';
     if (sleepTimer) { clearTimeout(sleepTimer); sleepTimer = 0; }
     if (doneTimer) { clearTimeout(doneTimer); doneTimer = 0; }
     if (previewTimer) { clearTimeout(previewTimer); previewTimer = 0; }
@@ -1368,7 +1412,9 @@
     if (ac) { try { ac.abort(); } catch (e) {} ac = null; }
     removeAllUnitNodes();
     const style = document.getElementById(STYLE_ID); if (style) style.remove();
+    if (window.__AGY_COMPANION_DESTROY__ === destroy) window.__AGY_COMPANION_DESTROY__ = null;
   }
 
+  window.__AGY_COMPANION_DESTROY__ = destroy;
   AGY.mod.companion = { sync, notifyDomActivity, triggerPreview, getState, destroy };
 })();
