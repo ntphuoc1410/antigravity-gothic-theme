@@ -18,7 +18,7 @@
   const LANE_FRONT_Y = 5;
   const LANE_BACK_Y = -4;
   const UNIT_SPEEDS = [42, 36, 48, 39, 45];
-  const ASSET_REV = '9';
+  const ASSET_REV = '18';
   const TERRAIN_INPUT_STYLES = new Set([
     'hogwarts_cobble', 'forbidden_forest', 'gothic_graveyard', 'hogwarts_express',
     'mini_battlefield', 'pixel_meadow', 'xianxia_clouds'
