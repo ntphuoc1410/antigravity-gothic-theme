@@ -1186,7 +1186,7 @@
         box-sizing: border-box !important;
       }
       .agy-shell [data-testid="agent-response"] .md-table-scroll,
-      .agy-shell [data-testid="agent-response"] :has(> table):not(.md-table-frame) {
+      .agy-shell [data-testid="agent-response"] .agy-table-scroll {
         display: block !important;
         width: 100% !important;
         min-width: 0 !important;
@@ -1230,19 +1230,19 @@
         scrollbar-width: auto !important;
         scrollbar-color: auto !important;
       }
-      .agy-shell [data-testid="agent-response"] :is(.md-table-scroll, :has(> table):not(.md-table-frame), .md-math-display, .katex-display, :not(.md-math-display):not(.katex-display) > .katex)::-webkit-scrollbar {
+      .agy-shell [data-testid="agent-response"] :is(.md-table-scroll, .agy-table-scroll, .md-math-display, .katex-display, :not(.md-math-display):not(.katex-display) > .katex)::-webkit-scrollbar {
         height: 8px !important;
         display: block !important;
       }
-      .agy-shell [data-testid="agent-response"] :is(.md-table-scroll, :has(> table):not(.md-table-frame), .md-math-display, .katex-display, :not(.md-math-display):not(.katex-display) > .katex)::-webkit-scrollbar-track {
+      .agy-shell [data-testid="agent-response"] :is(.md-table-scroll, .agy-table-scroll, .md-math-display, .katex-display, :not(.md-math-display):not(.katex-display) > .katex)::-webkit-scrollbar-track {
         background: ${isLight ? 'rgba(15, 23, 42, 0.06)' : 'rgba(255, 255, 255, 0.06)'} !important;
         border-radius: 9999px !important;
       }
-      .agy-shell [data-testid="agent-response"] :is(.md-table-scroll, :has(> table):not(.md-table-frame), .md-math-display, .katex-display, :not(.md-math-display):not(.katex-display) > .katex)::-webkit-scrollbar-thumb {
+      .agy-shell [data-testid="agent-response"] :is(.md-table-scroll, .agy-table-scroll, .md-math-display, .katex-display, :not(.md-math-display):not(.katex-display) > .katex)::-webkit-scrollbar-thumb {
         background: ${isLight ? 'rgba(15, 23, 42, 0.34)' : 'rgba(148, 163, 184, 0.48)'} !important;
         border-radius: 9999px !important;
       }
-      .agy-shell [data-testid="agent-response"] :is(.md-table-scroll, :has(> table):not(.md-table-frame), .md-math-display, .katex-display, :not(.md-math-display):not(.katex-display) > .katex)::-webkit-scrollbar-thumb:hover {
+      .agy-shell [data-testid="agent-response"] :is(.md-table-scroll, .agy-table-scroll, .md-math-display, .katex-display, :not(.md-math-display):not(.katex-display) > .katex)::-webkit-scrollbar-thumb:hover {
         background: ${isLight ? 'rgba(15, 23, 42, 0.54)' : 'rgba(148, 163, 184, 0.72)'} !important;
       }
       .agy-shell [data-testid="agent-response"] table {
@@ -1455,83 +1455,115 @@
         }
       }
     `;
+    const auraOverlayCss = `
+      #agy-aura-overlay {
+        position: fixed;
+        top: 0;
+        left: 0;
+        pointer-events: none;
+        z-index: 41;
+        padding: 2px;
+        box-sizing: border-box;
+        overflow: hidden;
+        contain: strict;
+        opacity: 0;
+        transition: opacity 0.2s ease;
+        -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+        -webkit-mask-composite: xor;
+        mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+        mask-composite: exclude;
+      }
+      #agy-aura-overlay[data-active="1"] { opacity: 0.94; }
+      #agy-aura-overlay .agy-aura-rotor {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        pointer-events: none;
+        will-change: transform;
+      }
+      #agy-aura-overlay[data-style="arcane_orbit"] .agy-aura-rotor {
+        width: var(--agy-aura-d, 900px);
+        height: var(--agy-aura-d, 900px);
+        background: conic-gradient(from 0deg, transparent 0deg, ${auraP} 52deg, #ffffff 84deg, ${auraS} 126deg, transparent 196deg, ${auraP} 282deg, transparent 360deg);
+        transform: translate3d(-50%, -50%, 0) rotate(0deg);
+      }
+      #agy-aura-overlay[data-style="spell_shimmer"] .agy-aura-rotor {
+        width: 240%;
+        height: 100%;
+        top: 0;
+        left: -70%;
+        background: linear-gradient(110deg, transparent 18%, ${auraP} 38%, #ffffff 50%, ${auraS} 62%, transparent 82%);
+        transform: translate3d(42%, 0, 0);
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        @keyframes agyAuraRotorSpin {
+          0% { transform: translate3d(-50%, -50%, 0) rotate(0deg); }
+          100% { transform: translate3d(-50%, -50%, 0) rotate(360deg); }
+        }
+        @keyframes agyAuraBeamSlide {
+          0% { transform: translate3d(42%, 0, 0); opacity: 0.72; }
+          50% { opacity: 1; }
+          100% { transform: translate3d(-42%, 0, 0); opacity: 0.72; }
+        }
+        #agy-aura-overlay[data-active="1"][data-style="arcane_orbit"] .agy-aura-rotor {
+          animation: agyAuraRotorSpin 3.6s linear infinite;
+        }
+        #agy-aura-overlay[data-active="1"][data-style="spell_shimmer"] .agy-aura-rotor {
+          animation: agyAuraBeamSlide 3.0s ease-in-out infinite;
+        }
+      }
+      #agy-aura-overlay[data-paused="1"] .agy-aura-rotor {
+        animation-play-state: paused !important;
+      }
+    `;
     if (auraStyle === 'arcane_orbit') {
       auraVariantCss = `
-        @property --agy-aura-angle {
-          syntax: "<angle>";
-          inherits: false;
-          initial-value: 0deg;
-        }
         ${auraTargets} {
           box-shadow: 0 0 18px ${auraGlow}, 0 0 26px ${auraGlow2} !important;
         }
-        ${auraAfterTargets} {
+        .agy-aura-live-preview::after {
           inset: -1.5px;
           padding: 2px;
-          background: conic-gradient(from var(--agy-aura-angle), transparent 0deg, ${auraP} 52deg, #ffffff 84deg, ${auraS} 126deg, transparent 196deg, ${auraP} 282deg, transparent 360deg);
-          -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-          -webkit-mask-composite: xor;
-          mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-          mask-composite: exclude;
-          opacity: 0.94;
-        }
-        @media (prefers-reduced-motion: no-preference) {
-          @keyframes agyAuraOrbitSpin {
-            0% { --agy-aura-angle: 0deg; }
-            100% { --agy-aura-angle: 360deg; }
-          }
-          ${auraAfterTargets} {
-            animation: agyAuraOrbitSpin 3.6s linear infinite;
-          }
-        }
-      `;
-    } else if (auraStyle === 'spell_shimmer') {
-      auraVariantCss = `
-        ${auraTargets} {
-          box-shadow: 0 0 16px ${auraGlow}, inset 0 0 10px ${auraGlow2} !important;
-        }
-        ${auraAfterTargets} {
-          inset: -1.5px;
-          padding: 2px;
-          background: linear-gradient(110deg, transparent 14%, ${auraP} 38%, #ffffff 50%, ${auraS} 62%, transparent 86%);
-          background-size: 260% 100%;
-          background-position: 200% 0%;
+          background: conic-gradient(from 35deg, transparent 0deg, ${auraP} 52deg, #ffffff 84deg, ${auraS} 126deg, transparent 196deg, ${auraP} 282deg, transparent 360deg);
           -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
           -webkit-mask-composite: xor;
           mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
           mask-composite: exclude;
           opacity: 0.92;
         }
-        @media (prefers-reduced-motion: no-preference) {
-          @keyframes agyAuraShimmerSweep {
-            0% { background-position: 200% 0%; opacity: 0.72; }
-            50% { opacity: 1; }
-            100% { background-position: -100% 0%; opacity: 0.72; }
-          }
-          ${auraAfterTargets} {
-            animation: agyAuraShimmerSweep 3.2s ease-in-out infinite;
-          }
+        ${auraOverlayCss}
+      `;
+    } else if (auraStyle === 'spell_shimmer') {
+      auraVariantCss = `
+        ${auraTargets} {
+          box-shadow: 0 0 16px ${auraGlow}, inset 0 0 10px ${auraGlow2} !important;
         }
+        .agy-aura-live-preview::after {
+          inset: -1.5px;
+          padding: 2px;
+          background: linear-gradient(110deg, transparent 10%, ${auraP} 34%, #ffffff 50%, ${auraS} 66%, transparent 90%);
+          -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+          -webkit-mask-composite: xor;
+          mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+          mask-composite: exclude;
+          opacity: 0.92;
+        }
+        ${auraOverlayCss}
       `;
     } else if (auraStyle === 'runic_pulse') {
       auraVariantCss = `
         ${auraAfterTargets} {
-          box-shadow: inset 0 0 0 1.5px ${auraP}, inset 0 0 22px ${auraGlow}, 0 0 16px ${auraGlow};
+          box-shadow: inset 0 0 0 1.6px ${auraP}, inset 0 0 22px ${auraGlow}, 0 0 18px ${auraGlow2};
           opacity: 0.82;
         }
         @media (prefers-reduced-motion: no-preference) {
           @keyframes agyAuraRunicShift {
-            0%, 100% {
-              box-shadow: inset 0 0 0 1.5px ${auraP}, inset 0 0 20px ${auraGlow}, 0 0 14px ${auraGlow};
-              opacity: 0.55;
-            }
-            50% {
-              box-shadow: inset 0 0 0 1.8px ${auraS}, inset 0 0 26px ${auraGlow2}, 0 0 22px ${auraGlow2};
-              opacity: 0.98;
-            }
+            0%, 100% { opacity: 0.46; }
+            50% { opacity: 0.98; }
           }
           ${auraAfterTargets} {
-            animation: agyAuraRunicShift 3.4s ease-in-out infinite;
+            will-change: opacity;
+            animation: agyAuraRunicShift 3.2s ease-in-out infinite;
           }
         }
       `;
@@ -1772,7 +1804,87 @@
     return st;
   }
 
+  const AURA_OVERLAY_ID = 'agy-aura-overlay';
   let auraPreviewTimer = 0;
+  let auraOverlayRo = null;
+  let auraObservedCard = null;
+  let auraPosRaf = 0;
+
+  function destroyAuraOverlay() {
+    if (auraPosRaf) { cancelAnimationFrame(auraPosRaf); auraPosRaf = 0; }
+    if (auraOverlayRo) { try { auraOverlayRo.disconnect(); } catch (e) {} auraOverlayRo = null; }
+    auraObservedCard = null;
+    const el = document.getElementById(AURA_OVERLAY_ID);
+    if (el) el.remove();
+  }
+
+  function scheduleAuraOverlaySync() {
+    if (auraPosRaf) return;
+    auraPosRaf = requestAnimationFrame(() => {
+      auraPosRaf = 0;
+      syncAuraOverlay();
+    });
+  }
+
+  function syncAuraOverlay(stOverride) {
+    const st = stOverride || getState();
+    const style = st.composerAuraStyle || 'arcane_orbit';
+    const wantOverlay = Boolean(st.composerAura && (style === 'arcane_orbit' || style === 'spell_shimmer'));
+    if (!wantOverlay) {
+      destroyAuraOverlay();
+      return;
+    }
+    const composer = document.querySelector('.surface-composer');
+    const card = composer ? composer.querySelector(':scope > .surface-composer-card') : null;
+    const isActive = Boolean(composer && card && (composer.dataset.agyWorking === '1' || composer.dataset.agyAuraPreview === '1'));
+    let overlay = document.getElementById(AURA_OVERLAY_ID);
+    if (!isActive) {
+      if (overlay) {
+        overlay.dataset.active = '0';
+        overlay.style.display = 'none';
+      }
+      return;
+    }
+    if (!overlay && document.body) {
+      overlay = document.createElement('div');
+      overlay.id = AURA_OVERLAY_ID;
+      overlay.setAttribute('aria-hidden', 'true');
+      const rotor = document.createElement('span');
+      rotor.className = 'agy-aura-rotor';
+      overlay.appendChild(rotor);
+      document.body.appendChild(overlay);
+    }
+    if (!overlay) return;
+    if (typeof ResizeObserver !== 'undefined') {
+      if (!auraOverlayRo) auraOverlayRo = new ResizeObserver(scheduleAuraOverlaySync);
+      if (auraObservedCard !== card) {
+        try { if (auraObservedCard) auraOverlayRo.unobserve(auraObservedCard); } catch (e) {}
+        try { auraOverlayRo.observe(card); auraObservedCard = card; } catch (e) {}
+      }
+    }
+    const r = card.getBoundingClientRect();
+    if (r.width < 20 || r.height < 12) {
+      overlay.dataset.active = '0';
+      overlay.style.display = 'none';
+      return;
+    }
+    const left = (r.left - 1.5).toFixed(1);
+    const top = (r.top - 1.5).toFixed(1);
+    const w = (r.width + 3).toFixed(1);
+    const h = (r.height + 3).toFixed(1);
+    const diag = Math.ceil(Math.hypot(r.width + 3, r.height + 3)) + 16;
+    const shell = document.querySelector('.agy-shell');
+    const paused = Boolean(document.hidden || (shell && shell.dataset && shell.dataset.agyMotionPaused === '1'));
+    overlay.style.display = 'block';
+    overlay.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+    overlay.style.width = `${w}px`;
+    overlay.style.height = `${h}px`;
+    overlay.style.borderRadius = getComputedStyle(card).borderRadius || '14.5px';
+    overlay.style.setProperty('--agy-aura-d', `${diag}px`);
+    if (overlay.dataset.style !== style) overlay.dataset.style = style;
+    if (overlay.dataset.paused !== (paused ? '1' : '0')) overlay.dataset.paused = paused ? '1' : '0';
+    if (overlay.dataset.active !== '1') overlay.dataset.active = '1';
+  }
 
   function triggerAuraPreview() {
     const composer = document.querySelector('.surface-composer');
@@ -1782,10 +1894,12 @@
       auraPreviewTimer = 0;
     }
     composer.dataset.agyAuraPreview = '1';
+    syncAuraOverlay();
     auraPreviewTimer = setTimeout(() => {
       auraPreviewTimer = 0;
       const cur = document.querySelector('.surface-composer');
       if (cur && cur.dataset.agyAuraPreview) delete cur.dataset.agyAuraPreview;
+      syncAuraOverlay();
     }, 4000);
     return true;
   }
@@ -1801,9 +1915,13 @@
   function syncWorkingAttribute(stOverride) {
     const st = stOverride || getState();
     const composer = document.querySelector('.surface-composer');
-    if (!composer) return;
+    if (!composer) {
+      syncAuraOverlay(st);
+      return;
+    }
     if (!st.composerAura && !st.companionEnabled && !st.aiDonePulse) {
       if (composer.dataset.agyWorking) delete composer.dataset.agyWorking;
+      syncAuraOverlay(st);
       return;
     }
     const wasWorking = composer.dataset.agyWorking === '1';
@@ -1816,6 +1934,7 @@
         try { _AGY.mod.fx.triggerDonePulse(); } catch (e) {}
       }
     }
+    syncAuraOverlay(st);
   }
 
   function syncTitleBarOverlay(stOverride) {
@@ -1855,6 +1974,7 @@
 
   function removeCustomTheme() {
     clearTitleBarTimers();
+    destroyAuraOverlay();
     if (window.__AGY_TICK_TIMER__) {
       clearTimeout(window.__AGY_TICK_TIMER__);
       window.__AGY_TICK_TIMER__ = 0;
@@ -2180,7 +2300,20 @@
     if (holeEl !== window.__AGY_HOLE_EL__ || sideBody !== window.__AGY_SIDE_EL__) {
       needsSync = true;
     }
-    if (needsSync) syncShellMetrics();
+    if (needsSync) {
+      syncShellMetrics();
+      scheduleAuraOverlaySync();
+    }
+  }
+
+  function tagTableScrollWrappers() {
+    const tables = document.querySelectorAll('.agy-shell [data-testid="agent-response"] table');
+    for (let i = 0; i < tables.length; i++) {
+      const parent = tables[i].parentElement;
+      if (parent && !parent.classList.contains('md-table-scroll') && !parent.classList.contains('md-table-frame') && !parent.classList.contains('agy-table-scroll')) {
+        parent.classList.add('agy-table-scroll');
+      }
+    }
   }
 
   function tick(forceShell = false) {
@@ -2189,6 +2322,7 @@
     hookSidebarScroll();
     hookShellMetrics(forceShell);
     syncWorkingAttribute();
+    tagTableScrollWrappers();
     if (_AGY.mod.companion && typeof _AGY.mod.companion.notifyDomActivity === 'function') {
       try { _AGY.mod.companion.notifyDomActivity(); } catch (e) {}
     }
@@ -2234,7 +2368,7 @@
           t &&
           t.nodeType === 1 &&
           t.closest &&
-          t.closest('[data-testid="agent-response"], .agy-companion-unit, .agy-ai-walker-rail, #agy-fx-canvas-v2, #agy-custom-theme-modal-dialog')
+          t.closest('[data-testid="agent-response"], .agy-companion-unit, .agy-ai-walker-rail, #agy-fx-canvas-v2, #agy-custom-theme-modal-dialog, #agy-aura-overlay')
         ) {
           continue;
         }
@@ -2321,9 +2455,11 @@
 
     window.addEventListener('load', () => scheduleTitleBarSync(), { signal: sig });
     window.addEventListener('focus', () => syncTitleBarOverlay(), { signal: sig });
+    window.addEventListener('resize', scheduleAuraOverlaySync, { passive: true, signal: sig });
     window.addEventListener('storage', () => { cachedState = null; }, { signal: sig });
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) syncTitleBarOverlay();
+      scheduleAuraOverlaySync();
     }, { signal: sig });
 
     // Global shortcut: Ctrl+Alt+T (Win/Linux) or Cmd+Option+T (macOS)
@@ -2356,7 +2492,8 @@
 
     document.querySelectorAll('[data-agy-scroll-bound]').forEach((el) => delete el.dataset.agyScrollBound);
     document.querySelectorAll('[data-agy-tbo-mounted]').forEach((el) => delete el.dataset.agyTboMounted);
-    ['agy-custom-theme-modal-backdrop', 'agy-custom-theme-modal-dialog', 'agy-custom-theme-sidebar-btn', 'agy-custom-theme-settings-btn'].forEach((id) => {
+    destroyAuraOverlay();
+    ['agy-custom-theme-modal-backdrop', 'agy-custom-theme-modal-dialog', 'agy-custom-theme-sidebar-btn', 'agy-custom-theme-settings-btn', AURA_OVERLAY_ID].forEach((id) => {
       const stale = document.getElementById(id);
       if (stale) stale.remove();
     });

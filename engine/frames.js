@@ -1064,7 +1064,7 @@
     if (!st || st.aiWalkersEnabled === false) return '';
     const style = VALID_AI_FRAMES.has(st.aiFrameStyle) ? st.aiFrameStyle : 'clean';
     const hasTopLedge = TERRAIN_STYLE_KEYS.has(style);
-    const railTop = hasTopLedge ? -29 : -23;
+    const railTop = hasTopLedge ? -31 : -25;
     return `
       .agy-shell [data-testid="agent-response"] {
         margin-top: ${hasTopLedge ? 28 : 26}px !important;
@@ -1073,101 +1073,191 @@
         position: absolute !important;
         top: ${railTop}px !important;
         left: 14px !important;
-        right: 14px !important;
-        height: 24px !important;
+        width: calc(100% - 28px) !important;
+        height: 26px !important;
         pointer-events: none !important;
-        overflow: visible !important;
         z-index: 6 !important;
-      }
-      .agy-px-mover {
-        position: absolute;
-        left: 0;
-        top: 0;
-        width: calc(100% - 22px);
-        height: 22px;
-        will-change: transform;
-      }
-      .agy-px-flip {
-        position: absolute;
-        left: 0;
-        bottom: 0;
-        width: 22px;
-        height: 22px;
-      }
-      .agy-px-sprite {
-        display: block;
-        width: 22px;
-        height: 22px;
-        image-rendering: pixelated;
-        filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55));
-      }
-      .agy-ai-walker-rail[data-agy-offscreen="1"] .agy-px-mover,
-      .agy-ai-walker-rail[data-agy-offscreen="1"] .agy-px-flip,
-      .agy-ai-walker-rail[data-agy-offscreen="1"] .agy-px-sprite,
-      .agy-shell[data-agy-motion-paused="1"] .agy-px-mover,
-      .agy-shell[data-agy-motion-paused="1"] .agy-px-flip,
-      .agy-shell[data-agy-motion-paused="1"] .agy-px-sprite {
-        animation-play-state: paused !important;
-      }
-      .agy-px-lane-0 .agy-px-mover { animation: agyPxMove0 var(--agy-px-dur, 20s) linear infinite; animation-delay: var(--agy-px-delay, 0s); }
-      .agy-px-lane-0 .agy-px-flip { animation: agyPxFlip0 var(--agy-px-dur, 20s) step-end infinite; animation-delay: var(--agy-px-delay, 0s); }
-      .agy-px-lane-1 .agy-px-mover { animation: agyPxMove1 var(--agy-px-dur, 23s) linear infinite; animation-delay: var(--agy-px-delay, 0s); }
-      .agy-px-lane-1 .agy-px-flip { animation: agyPxFlip1 var(--agy-px-dur, 23s) step-end infinite; animation-delay: var(--agy-px-delay, 0s); }
-      .agy-px-lane-2 .agy-px-mover { animation: agyPxMove2 var(--agy-px-dur, 27s) linear infinite; animation-delay: var(--agy-px-delay, 0s); }
-      .agy-px-lane-2 .agy-px-flip { animation: agyPxFlip2 var(--agy-px-dur, 27s) step-end infinite; animation-delay: var(--agy-px-delay, 0s); }
-      .agy-px-sprite { animation: agyPxStep 0.55s ease-in-out infinite; animation-delay: var(--agy-px-delay, 0s); }
-      @keyframes agyPxMove0 {
-        0% { transform: translate3d(0%, 0, 0); }
-        47% { transform: translate3d(100%, 0, 0); }
-        53% { transform: translate3d(100%, 0, 0); }
-        97% { transform: translate3d(0%, 0, 0); }
-        100% { transform: translate3d(0%, 0, 0); }
-      }
-      @keyframes agyPxFlip0 {
-        0% { transform: scaleX(1); }
-        50% { transform: scaleX(-1); }
-        100% { transform: scaleX(1); }
-      }
-      @keyframes agyPxMove1 {
-        0% { transform: translate3d(96%, 0, 0); }
-        46% { transform: translate3d(6%, 0, 0); }
-        54% { transform: translate3d(6%, 0, 0); }
-        96% { transform: translate3d(96%, 0, 0); }
-        100% { transform: translate3d(96%, 0, 0); }
-      }
-      @keyframes agyPxFlip1 {
-        0% { transform: scaleX(-1); }
-        50% { transform: scaleX(1); }
-        100% { transform: scaleX(-1); }
-      }
-      @keyframes agyPxMove2 {
-        0% { transform: translate3d(14%, 0, 0); }
-        48% { transform: translate3d(88%, 0, 0); }
-        52% { transform: translate3d(88%, 0, 0); }
-        98% { transform: translate3d(14%, 0, 0); }
-        100% { transform: translate3d(14%, 0, 0); }
-      }
-      @keyframes agyPxFlip2 {
-        0% { transform: scaleX(1); }
-        50% { transform: scaleX(-1); }
-        100% { transform: scaleX(1); }
-      }
-      @keyframes agyPxStep {
-        0%, 100% { transform: translate3d(0, 0, 0); }
-        50% { transform: translate3d(0, -2.5px, 0); }
-      }
-      @media (prefers-reduced-motion: reduce) {
-        .agy-px-mover, .agy-px-flip, .agy-px-sprite { animation: none !important; }
-        .agy-px-lane-0 .agy-px-mover { transform: translate3d(12%, 0, 0); }
-        .agy-px-lane-1 .agy-px-mover { transform: translate3d(48%, 0, 0); }
-        .agy-px-lane-2 .agy-px-mover { transform: translate3d(84%, 0, 0); }
+        display: block !important;
+        image-rendering: pixelated !important;
       }
     `;
   }
 
   const WALKER_PREWAKE_MARGIN = '1400px 0px';
+  const WALKER_FRAME_MS = 50; // ~20fps retro pixel-art tick — 0 CSS animations, 0 RecalcStyle
+  const WALKER_RAIL_H = 26;
+  const WALKER_SPRITE_SIZE = 22;
+  const walkerSpriteCache = new Map();
   let walkerObservers = new Map();
   let cardObserverRoot = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+  let walkerRailsMap = new Map(); // card -> { canvas, ctx, card, sig, walkers, visible, lastW, lastDpr }
+  let walkerRafId = 0;
+  let walkerLastDrawTs = 0;
+  let walkerVisBound = false;
+  let walkerStaticDrawn = false;
+
+  function prefersReducedMotionWalkers() {
+    try {
+      return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function isMotionPausedWalkers() {
+    if (typeof document === 'undefined' || document.hidden) return true;
+    const shell = document.querySelector('.agy-shell');
+    return Boolean(shell && shell.dataset && shell.dataset.agyMotionPaused === '1');
+  }
+
+  function getWalkerSpriteImage(spriteKey) {
+    if (walkerSpriteCache.has(spriteKey)) return walkerSpriteCache.get(spriteKey);
+    const rawSvg = PIXEL_SPRITES[spriteKey] || PIXEL_SPRITES.px_crab;
+    const svgWithNs = rawSvg.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" ');
+    const img = new Image();
+    img.decoding = 'async';
+    const entry = { img, loaded: false };
+    img.onload = () => {
+      entry.loaded = true;
+      walkerStaticDrawn = false;
+      ensureWalkerLoop();
+    };
+    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgWithNs)}`;
+    walkerSpriteCache.set(spriteKey, entry);
+    return entry;
+  }
+
+  function evalWalkerLane(lane, dur, tSec) {
+    const p = (((tSec % dur) + dur) % dur) / dur;
+    let frac = 0;
+    let facingRight = true;
+    let moving = true;
+    if (lane === 1) {
+      if (p < 0.46) { frac = 0.96 - (p / 0.46) * 0.90; facingRight = false; }
+      else if (p < 0.54) { frac = 0.06; facingRight = p >= 0.50; moving = false; }
+      else if (p < 0.96) { frac = 0.06 + ((p - 0.54) / 0.42) * 0.90; facingRight = true; }
+      else { frac = 0.96; facingRight = false; moving = false; }
+    } else if (lane === 2) {
+      if (p < 0.48) { frac = 0.14 + (p / 0.48) * 0.74; facingRight = true; }
+      else if (p < 0.52) { frac = 0.88; facingRight = p < 0.50; moving = false; }
+      else if (p < 0.98) { frac = 0.88 - ((p - 0.52) / 0.46) * 0.74; facingRight = false; }
+      else { frac = 0.14; facingRight = true; moving = false; }
+    } else {
+      if (p < 0.47) { frac = p / 0.47; facingRight = true; }
+      else if (p < 0.53) { frac = 1; facingRight = p < 0.50; moving = false; }
+      else if (p < 0.97) { frac = 1 - (p - 0.53) / 0.44; facingRight = false; }
+      else { frac = 0; facingRight = true; moving = false; }
+    }
+    const bob = moving ? -Math.abs(Math.sin((tSec / 0.55) * Math.PI)) * 2.5 : 0;
+    return { frac, facingRight, bob };
+  }
+
+  function drawWalkerRail(item, nowSec, reduced) {
+    const { canvas, card, walkers } = item;
+    if (!canvas || !canvas.isConnected || !card || !card.isConnected) return false;
+    const cssW = Math.max(40, (card.clientWidth || 320) - 28);
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const pxW = Math.round(cssW * dpr);
+    const pxH = Math.round(WALKER_RAIL_H * dpr);
+    if (canvas.width !== pxW || canvas.height !== pxH || item.lastDpr !== dpr) {
+      canvas.width = pxW;
+      canvas.height = pxH;
+      item.lastW = cssW;
+      item.lastDpr = dpr;
+    }
+    const ctx = item.ctx || (item.ctx = canvas.getContext('2d'));
+    if (!ctx) return true;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssW, WALKER_RAIL_H);
+    ctx.imageSmoothingEnabled = false;
+
+    const travelW = Math.max(0, cssW - WALKER_SPRITE_SIZE);
+    const staticFracs = [0.12, 0.48, 0.84];
+    for (let i = 0; i < walkers.length; i++) {
+      const w = walkers[i];
+      const sp = getWalkerSpriteImage(w.spriteKey);
+      if (!sp.loaded) continue;
+      let x, y, facingRight;
+      if (reduced) {
+        x = staticFracs[w.lane % 3] * travelW;
+        y = WALKER_RAIL_H - WALKER_SPRITE_SIZE;
+        facingRight = w.lane !== 1;
+      } else {
+        const stPose = evalWalkerLane(w.lane, w.dur, nowSec + w.phase);
+        x = stPose.frac * travelW;
+        y = (WALKER_RAIL_H - WALKER_SPRITE_SIZE) + stPose.bob;
+        facingRight = stPose.facingRight;
+      }
+      // Baked subtle ground shadow under pixel feet (replaces live CSS filter: drop-shadow)
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.40)';
+      ctx.beginPath();
+      ctx.ellipse(x + WALKER_SPRITE_SIZE * 0.5, WALKER_RAIL_H - 1.5, 6.5, 1.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.save();
+      if (facingRight) {
+        ctx.drawImage(sp.img, Math.round(x), Math.round(y), WALKER_SPRITE_SIZE, WALKER_SPRITE_SIZE);
+      } else {
+        ctx.translate(Math.round(x) + WALKER_SPRITE_SIZE, Math.round(y));
+        ctx.scale(-1, 1);
+        ctx.drawImage(sp.img, 0, 0, WALKER_SPRITE_SIZE, WALKER_SPRITE_SIZE);
+      }
+      ctx.restore();
+    }
+    return true;
+  }
+
+  function stepWalkerLoop(ts) {
+    walkerRafId = 0;
+    if (walkerRailsMap.size === 0) return;
+
+    // Prune disconnected cards
+    walkerRailsMap.forEach((item, card) => {
+      if (!card.isConnected || !item.canvas.isConnected) walkerRailsMap.delete(card);
+    });
+    if (walkerRailsMap.size === 0) return;
+
+    const reduced = prefersReducedMotionWalkers();
+    const paused = isMotionPausedWalkers();
+    if (paused && walkerStaticDrawn) return;
+
+    if (!walkerLastDrawTs || (ts - walkerLastDrawTs) >= WALKER_FRAME_MS || reduced) {
+      walkerLastDrawTs = ts;
+      const nowSec = ts / 1000;
+      let anyVisible = false;
+      walkerRailsMap.forEach((item) => {
+        if (!item.visible) return;
+        anyVisible = true;
+        drawWalkerRail(item, nowSec, reduced);
+      });
+      if (!anyVisible) return;
+      if (reduced || paused) {
+        walkerStaticDrawn = true;
+        return;
+      }
+    }
+
+    walkerRafId = requestAnimationFrame(stepWalkerLoop);
+  }
+
+  function ensureWalkerLoop() {
+    if (walkerRafId || walkerRailsMap.size === 0) return;
+    if (document.hidden) return;
+    let anyVisible = false;
+    walkerRailsMap.forEach((item) => { if (item.visible) anyVisible = true; });
+    if (!anyVisible) return;
+    walkerLastDrawTs = 0;
+    walkerRafId = requestAnimationFrame(stepWalkerLoop);
+  }
+
+  function onWalkerVisibilityChange() {
+    if (document.hidden) {
+      if (walkerRafId) { cancelAnimationFrame(walkerRafId); walkerRafId = 0; }
+    } else {
+      walkerStaticDrawn = false;
+      ensureWalkerLoop();
+    }
+  }
 
   function findScrollContainer(el) {
     let cur = el && el.parentElement;
@@ -1190,17 +1280,21 @@
     if (walkerObservers.has(key)) return walkerObservers.get(key);
     if (typeof IntersectionObserver === 'undefined') return null;
     const io = new IntersectionObserver((entries) => {
+      let becameVisible = false;
       for (let i = 0; i < entries.length; i++) {
         const entry = entries[i];
         const card = entry.target;
-        const rail = card && card.querySelector(':scope > .agy-ai-walker-rail');
-        if (!rail || !rail.dataset) continue;
+        const item = walkerRailsMap.get(card);
+        if (!item || !item.canvas) continue;
+        item.visible = Boolean(entry.isIntersecting);
         if (entry.isIntersecting) {
-          if (rail.dataset.agyOffscreen) delete rail.dataset.agyOffscreen;
+          if (item.canvas.dataset.agyOffscreen) delete item.canvas.dataset.agyOffscreen;
+          becameVisible = true;
         } else {
-          if (rail.dataset.agyOffscreen !== '1') rail.dataset.agyOffscreen = '1';
+          if (item.canvas.dataset.agyOffscreen !== '1') item.canvas.dataset.agyOffscreen = '1';
         }
       }
+      if (becameVisible) ensureWalkerLoop();
     }, { root: key, rootMargin: WALKER_PREWAKE_MARGIN, threshold: 0 });
     const obj = { io, cards: typeof WeakSet !== 'undefined' ? new WeakSet() : null };
     walkerObservers.set(key, obj);
@@ -1234,10 +1328,18 @@
   }
 
   function destroyAiWalkers() {
+    if (walkerRafId) { cancelAnimationFrame(walkerRafId); walkerRafId = 0; }
+    walkerLastDrawTs = 0;
+    walkerStaticDrawn = false;
+    if (walkerVisBound && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', onWalkerVisibilityChange);
+      walkerVisBound = false;
+    }
     walkerObservers.forEach((entry) => {
       try { entry.io.disconnect(); } catch (e) {}
     });
     walkerObservers.clear();
+    walkerRailsMap.clear();
     cardObserverRoot = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
     if (typeof document === 'undefined') return;
     document.querySelectorAll('.agy-ai-walker-rail').forEach((n) => n.remove());
@@ -1250,6 +1352,10 @@
       destroyAiWalkers();
       return;
     }
+    if (!walkerVisBound) {
+      document.addEventListener('visibilitychange', onWalkerVisibilityChange);
+      walkerVisBound = true;
+    }
     const packKey = VALID_AI_WALKER_PACKS.has(s.aiWalkerPack) ? s.aiWalkerPack : 'mixed_party';
     const rawCount = parseInt(s.aiWalkerCount, 10);
     const count = Number.isFinite(rawCount) ? Math.max(1, Math.min(5, rawCount)) : 3;
@@ -1260,44 +1366,42 @@
     for (let idx = 0; idx < cards.length; idx++) {
       const card = cards[idx];
       const existing = card.querySelector(':scope > .agy-ai-walker-rail');
-      if (existing && existing.dataset.sig === sig) {
+      const existingItem = walkerRailsMap.get(card);
+      if (existing && existing.tagName === 'CANVAS' && existing.dataset.sig === sig && existingItem && existingItem.canvas === existing) {
         observeWalkerCard(card, false);
         continue;
       }
       if (existing) existing.remove();
 
-      const rail = document.createElement('div');
-      rail.className = 'agy-ai-walker-rail';
-      rail.setAttribute('aria-hidden', 'true');
-      rail.dataset.sig = sig;
+      const canvas = document.createElement('canvas');
+      canvas.className = 'agy-ai-walker-rail';
+      canvas.setAttribute('aria-hidden', 'true');
+      canvas.dataset.sig = sig;
 
+      const walkers = [];
       for (let i = 0; i < count; i++) {
         const spriteKey = pool[(idx + i) % pool.length];
-        const svgMarkup = PIXEL_SPRITES[spriteKey] || PIXEL_SPRITES.px_crab;
+        getWalkerSpriteImage(spriteKey);
         const lane = i % 3;
         const dur = AI_LANE_DURATIONS[i % AI_LANE_DURATIONS.length];
-        const delay = -Math.round((dur * ((i * 0.23 + idx * 0.17) % 0.92)) * 10) / 10;
-
-        const walker = document.createElement('div');
-        walker.className = `agy-px-walker agy-px-lane-${lane}`;
-        walker.style.setProperty('--agy-px-dur', `${dur}s`);
-        walker.style.setProperty('--agy-px-delay', `${delay}s`);
-
-        const mover = document.createElement('div');
-        mover.className = 'agy-px-mover';
-        const flip = document.createElement('div');
-        flip.className = 'agy-px-flip';
-        flip.innerHTML = svgMarkup;
-        if (flip.firstElementChild) flip.firstElementChild.classList.add('agy-px-sprite');
-
-        mover.appendChild(flip);
-        walker.appendChild(mover);
-        rail.appendChild(walker);
+        const phase = Math.round((dur * ((i * 0.23 + idx * 0.17) % 0.92)) * 10) / 10;
+        walkers.push({ spriteKey, lane, dur, phase });
       }
 
-      card.appendChild(rail);
+      card.appendChild(canvas);
+      walkerRailsMap.set(card, {
+        canvas,
+        ctx: null,
+        card,
+        sig,
+        walkers,
+        visible: true,
+        lastW: 0,
+        lastDpr: 0
+      });
       observeWalkerCard(card, true);
     }
+    ensureWalkerLoop();
   }
 
   function destroyFrames() {
@@ -1317,6 +1421,11 @@
     ].filter(Boolean).join('\n');
   }
 
+  function resumeAiWalkers() {
+    walkerStaticDrawn = false;
+    ensureWalkerLoop();
+  }
+
   AGY.mod.frames = {
     USER_FRAME_STYLES,
     AI_FRAME_STYLES,
@@ -1333,6 +1442,7 @@
     getTerrainStripUrl,
     buildFramesCss,
     syncAiWalkers,
+    resumeAiWalkers,
     destroyAiWalkers
   };
 })();

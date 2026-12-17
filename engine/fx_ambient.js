@@ -1001,6 +1001,10 @@
     if (mist) {
       if (paused) mist.dataset.agyPaused = '1'; else delete mist.dataset.agyPaused;
     }
+    const auraOverlay = document.getElementById('agy-aura-overlay');
+    if (auraOverlay) {
+      auraOverlay.dataset.paused = paused ? '1' : '0';
+    }
     const video = document.getElementById(VIDEO_ID);
     if (paused) {
       stopVideoWatchdog();
@@ -1008,6 +1012,9 @@
     } else {
       if (video) { try { video.play().catch(() => {}); } catch (e) {} }
       startVideoWatchdog();
+      if (AGY.mod.frames && typeof AGY.mod.frames.resumeAiWalkers === 'function') {
+        try { AGY.mod.frames.resumeAiWalkers(); } catch (e) {}
+      }
     }
     updatePauseButton();
   }
