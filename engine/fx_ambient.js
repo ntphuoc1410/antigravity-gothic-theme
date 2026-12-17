@@ -11,6 +11,8 @@
   const AURORA_ID = 'agy-fx-aurora';
   const MIST_ID = 'agy-fx-mist';
   const VIDEO_ID = 'agy-bg-video';
+  const VIDEO_DIM_ID = 'agy-bg-video-dim';
+  const VIDEO_REV = '2';
   const PAUSE_BTN_ID = 'agy-fx-pause-btn';
 
   const CANVAS_MODES = new Set([
@@ -26,7 +28,7 @@
 
   let ac = null, ro = null, rafId = 0, lastTs = 0, activeShell = null;
   let activeMode = 'off', activeDensity = 'medium', activeVideoName = '', activeVideoUrl = '';
-  let lastVideoFilter = '';
+  let lastVideoDimOpacity = '0';
   let videoWatchTimer = 0, lastVideoTime = -1, videoStallTicks = 0, videoRecoveryLevel = 0;
   let sparksEnabled = false, sparkStyle = 'magic_stars';
   let sendBurstEnabled = true, clickRippleEnabled = false, aiDonePulseEnabled = true;
@@ -82,6 +84,7 @@
     const op = themeColors.isLight ? '0.26' : '0.34';
     const nextCss = `
       #${VIDEO_ID} { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; z-index:0; pointer-events:none; clip-path:var(--agy-hole-clip, none); }
+      #${VIDEO_DIM_ID} { position:absolute !important; inset:0; z-index:0 !important; background:#000 !important; pointer-events:none; clip-path:var(--agy-hole-clip, none); }
       #${AURORA_ID} { position:absolute; inset:0; z-index:1; pointer-events:none; overflow:hidden; clip-path:var(--agy-hole-clip, none); }
       #${AURORA_ID} .agy-aurora-band { position:absolute; width:120%; height:68%; left:-10%; opacity:${op}; will-change:transform, opacity; }
       #${AURORA_ID} .agy-aurora-a { top:-18%; background:radial-gradient(ellipse 65% 55% at 32% 45%, rgba(${pRgb}, 0.52) 0%, rgba(${sRgb}, 0.18) 45%, transparent 74%); }
@@ -119,7 +122,7 @@
 
   function applyHoleToElements() {
     const val = currentHoleClip || '';
-    for (const id of [CANVAS_ID, AURORA_ID, MIST_ID, VIDEO_ID]) {
+    for (const id of [CANVAS_ID, AURORA_ID, MIST_ID, VIDEO_ID, VIDEO_DIM_ID]) {
       const el = document.getElementById(id);
       if (!el) continue;
       if (val) el.style.clipPath = val;
@@ -851,7 +854,26 @@
     videoRecoveryLevel = 0;
   }
 
-  function createVideoNode(shell, url, filterCss) {
+  function syncVideoDimOverlay(shell, video, opacityStr) {
+    lastVideoDimOpacity = opacityStr;
+    let dimEl = document.getElementById(VIDEO_DIM_ID);
+    if (!shell || !video) {
+      if (dimEl) dimEl.remove();
+      return;
+    }
+    if (!dimEl || dimEl.tagName !== 'SPAN') {
+      if (dimEl) dimEl.remove();
+      dimEl = document.createElement('span');
+      dimEl.id = VIDEO_DIM_ID;
+      dimEl.setAttribute('aria-hidden', 'true');
+    }
+    if (dimEl.parentNode !== shell || dimEl.previousSibling !== video) {
+      shell.insertBefore(dimEl, video.nextSibling);
+    }
+    dimEl.style.opacity = opacityStr;
+  }
+
+  function createVideoNode(shell, url) {
     const video = document.createElement('video');
     video.id = VIDEO_ID;
     video.muted = true;
@@ -862,12 +884,13 @@
     video.setAttribute('playsinline', '');
     video.setAttribute('muted', '');
     video.setAttribute('autoplay', '');
-    if (filterCss) video.style.filter = filterCss;
     const sigOpt = ac ? { signal: ac.signal } : undefined;
     video.addEventListener('error', () => {
-      activeVideoName = ''; activeVideoUrl = '';
+      activeVideoName = ''; activeVideoUrl = ''; lastVideoDimOpacity = '0';
       stopVideoWatchdog();
       if (video && video.parentNode) video.remove();
+      const dimEl = document.getElementById(VIDEO_DIM_ID);
+      if (dimEl) dimEl.remove();
       updatePauseButton();
     }, sigOpt);
     video.addEventListener('playing', () => {
@@ -909,11 +932,11 @@
         }
         video.play().catch(() => {});
       } else {
-        const dimFilter = video.style.filter || lastVideoFilter || '';
         const host = (activeShell && activeShell.isConnected) ? activeShell : document.querySelector('.agy-shell');
         video.remove();
         if (host) {
-          const fresh = createVideoNode(host, activeVideoUrl, dimFilter);
+          const fresh = createVideoNode(host, activeVideoUrl);
+          syncVideoDimOverlay(host, fresh, lastVideoDimOpacity);
           applyHoleToElements();
           fresh.play().catch(() => {});
         }
@@ -934,7 +957,8 @@
       if (!video) {
         const host = (activeShell && activeShell.isConnected) ? activeShell : document.querySelector('.agy-shell');
         if (host) {
-          const fresh = createVideoNode(host, activeVideoUrl, lastVideoFilter);
+          const fresh = createVideoNode(host, activeVideoUrl);
+          syncVideoDimOverlay(host, fresh, lastVideoDimOpacity);
           applyHoleToElements();
           fresh.play().catch(() => {});
         }
@@ -1015,21 +1039,24 @@
     if (!wantVideo) {
       stopVideoWatchdog();
       if (video) video.remove();
-      activeVideoName = ''; activeVideoUrl = ''; lastVideoFilter = '';
+      const dimEl = document.getElementById(VIDEO_DIM_ID);
+      if (dimEl) dimEl.remove();
+      activeVideoName = ''; activeVideoUrl = ''; lastVideoDimOpacity = '0';
       return;
     }
-    const url = `${api.baseUrl}/media/${encodeURIComponent(st.customVideo)}?t=${encodeURIComponent(api.token)}`;
+    const url = `${api.baseUrl}/media/${encodeURIComponent(st.customVideo)}?t=${encodeURIComponent(api.token)}&v=${VIDEO_REV}`;
     const dim = Number.isFinite(Number(st.dimming)) ? Number(st.dimming) : 65;
-    const filterCss = `brightness(${Math.max(0.24, Math.min(1, 1 - dim / 120)).toFixed(2)})`;
-    lastVideoFilter = filterCss;
+    const brightness = Math.max(0.24, Math.min(1, 1 - dim / 120));
+    const dimOpacity = (1 - brightness).toFixed(2);
     if (!video) {
       activeVideoUrl = url;
-      video = createVideoNode(shell, url, filterCss);
+      video = createVideoNode(shell, url);
     } else {
       if (video.parentNode !== shell) shell.insertBefore(video, shell.firstChild);
-      video.style.filter = filterCss;
+      video.style.removeProperty('filter');
       if (activeVideoUrl !== url) { activeVideoUrl = url; video.src = url; video.load(); }
     }
+    syncVideoDimOverlay(shell, video, dimOpacity);
     activeVideoName = st.customVideo;
   }
 
@@ -1163,13 +1190,13 @@
     cachedCanvas = null; cachedCtx = null; lastStyleText = '';
     for (let i = 0; i < MAX_SPARKS; i++) sparkPool[i].active = false;
     for (let i = 0; i < MAX_RINGS; i++) ringPool[i].active = false;
-    activeMode = 'off'; activeVideoName = ''; activeVideoUrl = ''; lastVideoFilter = '';
+    activeMode = 'off'; activeVideoName = ''; activeVideoUrl = ''; lastVideoDimOpacity = '0';
     sparksEnabled = false; sendBurstEnabled = true; clickRippleEnabled = false; aiDonePulseEnabled = true;
     if (activeShell && activeShell.dataset) delete activeShell.dataset.agyMotionPaused;
     activeShell = null;
     const shellEl = document.querySelector('.agy-shell');
     if (shellEl && shellEl.dataset) delete shellEl.dataset.agyMotionPaused;
-    for (const id of [CANVAS_ID, 'agy-fx-canvas', AURORA_ID, MIST_ID, VIDEO_ID, PAUSE_BTN_ID, STYLE_ID]) {
+    for (const id of [CANVAS_ID, 'agy-fx-canvas', AURORA_ID, MIST_ID, VIDEO_ID, VIDEO_DIM_ID, PAUSE_BTN_ID, STYLE_ID]) {
       const el = document.getElementById(id);
       if (el) el.remove();
     }
