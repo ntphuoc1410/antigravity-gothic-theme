@@ -17,12 +17,12 @@
 
   const CANVAS_MODES = new Set([
     'stardust', 'spirit_qi', 'fireflies', 'embers', 'meteors',
-    'sakura', 'snow', 'cyber_rain'
+    'sakura', 'snow', 'cyber_rain', 'mist'
   ]);
   const DENSITY_CAPS = { low: 24, medium: 45, high: 72 };
+  const MIST_CAPS = { low: 6, medium: 10, high: 15 };
   const MAX_SPARKS = 56;
   const MAX_RINGS = 12;
-  const FRAME_MS = 33;
   const RUNE_GLYPHS = ['✦', '✧', '⋆', 'ᛟ', 'ᚨ', 'ᚱ', '☽', '⊹', '❖'];
   const VALID_SPARK_STYLES = new Set(['sparks', 'magic_stars', 'runes', 'embers', 'sakura_petals']);
 
@@ -36,6 +36,7 @@
   let currentHoleClip = '', userPaused = false;
   let canvasW = 0, canvasH = 0, canvasDpr = 1, activeSparkCount = 0, activeRingCount = 0;
   let cachedCanvas = null, cachedCtx = null, lastStyleText = '';
+  let mistCloudKey = '', mistCloudBitmaps = [];
   let particles = [];
   let themeColors = {
     primary: '#fbbf24', secondary: '#38bdf8', isLight: false,
@@ -81,35 +82,27 @@
     }
     const pRgb = hexToRgbCss(themeColors.primary, '251, 191, 36');
     const sRgb = hexToRgbCss(themeColors.secondary, '56, 189, 248');
-    const op = themeColors.isLight ? '0.26' : '0.34';
+    const blendMode = themeColors.isLight ? 'normal' : 'screen';
+    const opA = themeColors.isLight ? '0.28' : '0.42';
+    const opB = themeColors.isLight ? '0.24' : '0.38';
+    const opC = themeColors.isLight ? '0.20' : '0.32';
     const nextCss = `
       #${VIDEO_ID} { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; z-index:0; pointer-events:none; clip-path:var(--agy-hole-clip, none); }
       #${VIDEO_DIM_ID} { position:absolute !important; inset:0; z-index:0 !important; background:#000 !important; pointer-events:none; clip-path:var(--agy-hole-clip, none); }
-      #${AURORA_ID} { position:absolute; inset:0; z-index:1; pointer-events:none; overflow:hidden; clip-path:var(--agy-hole-clip, none); }
-      #${AURORA_ID} .agy-aurora-band { position:absolute; width:120%; height:68%; left:-10%; opacity:${op}; will-change:transform, opacity; }
-      #${AURORA_ID} .agy-aurora-a { top:-18%; background:radial-gradient(ellipse 65% 55% at 32% 45%, rgba(${pRgb}, 0.52) 0%, rgba(${sRgb}, 0.18) 45%, transparent 74%); }
-      #${AURORA_ID} .agy-aurora-b { bottom:-22%; background:radial-gradient(ellipse 68% 54% at 68% 55%, rgba(${sRgb}, 0.50) 0%, rgba(${pRgb}, 0.14) 48%, transparent 74%); }
+      #${AURORA_ID} { position:absolute !important; inset:0; z-index:14 !important; pointer-events:none; overflow:hidden; contain:strict; mix-blend-mode:${blendMode}; clip-path:var(--agy-hole-clip, none); }
+      #${AURORA_ID} .agy-aurora-band { position:absolute; pointer-events:none; will-change:transform, opacity; }
+      #${AURORA_ID} .agy-aurora-a { top:-14%; left:-18%; width:136%; height:56%; opacity:${opA}; background:radial-gradient(ellipse 48% 58% at 28% 42%, rgba(52, 211, 153, 0.56) 0%, rgba(${sRgb}, 0.34) 38%, rgba(${pRgb}, 0.12) 64%, transparent 78%), linear-gradient(108deg, transparent 10%, rgba(45, 212, 191, 0.28) 34%, rgba(${sRgb}, 0.24) 56%, transparent 82%); }
+      #${AURORA_ID} .agy-aurora-b { top:-6%; left:-14%; width:132%; height:52%; opacity:${opB}; background:radial-gradient(ellipse 52% 54% at 72% 46%, rgba(${pRgb}, 0.50) 0%, rgba(167, 139, 250, 0.30) 40%, rgba(${sRgb}, 0.14) 64%, transparent 78%), linear-gradient(76deg, transparent 14%, rgba(192, 132, 252, 0.24) 48%, rgba(52, 211, 153, 0.18) 72%, transparent 90%); }
+      #${AURORA_ID} .agy-aurora-c { top:6%; left:-12%; width:126%; height:44%; opacity:${opC}; background:radial-gradient(ellipse 46% 52% at 50% 42%, rgba(${sRgb}, 0.38) 0%, rgba(110, 231, 183, 0.24) 42%, transparent 74%); }
       #${AURORA_ID}[data-agy-paused="1"] .agy-aurora-band { animation-play-state:paused !important; }
       @media (prefers-reduced-motion: no-preference) {
-        #${AURORA_ID} .agy-aurora-a { animation:agyAuroraDriftA 22s ease-in-out infinite alternate; }
-        #${AURORA_ID} .agy-aurora-b { animation:agyAuroraDriftB 28s ease-in-out infinite alternate; }
+        #${AURORA_ID} .agy-aurora-a { animation:agyAuroraDriftA 18s ease-in-out infinite alternate; }
+        #${AURORA_ID} .agy-aurora-b { animation:agyAuroraDriftB 23s ease-in-out infinite alternate; }
+        #${AURORA_ID} .agy-aurora-c { animation:agyAuroraDriftC 15s ease-in-out infinite alternate; }
       }
-      @keyframes agyAuroraDriftA { 0%{transform:translate3d(-4%,-2%,0) scale(1);opacity:${op};} 100%{transform:translate3d(5%,6%,0) scale(1.08);opacity:0.44;} }
-      @keyframes agyAuroraDriftB { 0%{transform:translate3d(4%,2%,0) scale(1.04);opacity:0.24;} 100%{transform:translate3d(-6%,-5%,0) scale(0.96);opacity:0.42;} }
-      #${MIST_ID} { position:absolute !important; inset:0; z-index:14 !important; pointer-events:none; overflow:hidden; clip-path:var(--agy-hole-clip, none); }
-      #${MIST_ID} .agy-mist-bank { position:absolute; width:150%; left:-25%; will-change:transform, opacity; }
-      #${MIST_ID} .agy-mist-a { bottom:-6%; height:54%; background:radial-gradient(ellipse 68% 60% at 32% 76%, rgba(226, 232, 240, 0.34) 0%, rgba(${pRgb}, 0.22) 44%, transparent 75%); }
-      #${MIST_ID} .agy-mist-b { bottom:4%; height:48%; background:radial-gradient(ellipse 66% 58% at 70% 80%, rgba(${sRgb}, 0.28) 0%, rgba(241, 245, 249, 0.16) 46%, transparent 76%); }
-      #${MIST_ID} .agy-mist-c { top:6%; width:145%; left:-22%; height:40%; background:radial-gradient(ellipse 62% 54% at 48% 45%, rgba(${pRgb}, 0.20) 0%, rgba(226, 232, 240, 0.10) 48%, transparent 74%); }
-      #${MIST_ID}[data-agy-paused="1"] .agy-mist-bank { animation-play-state:paused !important; }
-      @media (prefers-reduced-motion: no-preference) {
-        #${MIST_ID} .agy-mist-a { animation:agyMistDriftA 16s ease-in-out infinite alternate; }
-        #${MIST_ID} .agy-mist-b { animation:agyMistDriftB 21s ease-in-out infinite alternate; }
-        #${MIST_ID} .agy-mist-c { animation:agyMistDriftC 25s ease-in-out infinite alternate; }
-      }
-      @keyframes agyMistDriftA { 0%{transform:translate3d(-10%,0,0) scale(1);opacity:0.78;} 100%{transform:translate3d(10%,-4%,0) scale(1.06);opacity:0.98;} }
-      @keyframes agyMistDriftB { 0%{transform:translate3d(11%,-2%,0) scale(1.04);opacity:0.72;} 100%{transform:translate3d(-11%,3%,0) scale(0.98);opacity:0.94;} }
-      @keyframes agyMistDriftC { 0%{transform:translate3d(-8%,-2%,0) scale(1);opacity:0.55;} 100%{transform:translate3d(8%,3%,0) scale(1.05);opacity:0.82;} }
+      @keyframes agyAuroraDriftA { 0%{transform:translate3d(-6%,-3%,0) skewX(-6deg) scale(1, 0.96);opacity:${opA};} 100%{transform:translate3d(7%,4%,0) skewX(5deg) scale(1.08, 1.06);opacity:0.54;} }
+      @keyframes agyAuroraDriftB { 0%{transform:translate3d(6%,2%,0) skewX(6deg) scale(1.05, 0.95);opacity:0.28;} 100%{transform:translate3d(-7%,-4%,0) skewX(-5deg) scale(0.96, 1.08);opacity:0.50;} }
+      @keyframes agyAuroraDriftC { 0%{transform:translate3d(-5%,2%,0) scale(0.95, 1.04);opacity:0.20;} 100%{transform:translate3d(6%,-3%,0) scale(1.08, 0.94);opacity:0.42;} }
       #${CANVAS_ID} { position:absolute; inset:0; width:100%; height:100%; z-index:15; pointer-events:none; clip-path:var(--agy-hole-clip, none); }
       #${PAUSE_BTN_ID} { position:fixed; right:14px; bottom:14px; z-index:42; display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 10px; border-radius:999px; border:1px solid ${themeColors.borderColor}; background:${themeColors.modalBg}; color:${themeColors.uiTextColor}; font-size:11px; font-weight:500; line-height:1; cursor:pointer; opacity:0.76; transition:opacity 0.16s ease; }
       #${PAUSE_BTN_ID}:hover, #${PAUSE_BTN_ID}:focus-visible { opacity:1; outline:2px solid ${themeColors.primary}; outline-offset:2px; }
@@ -149,9 +142,9 @@
     const rect = activeShell.getBoundingClientRect();
     canvasW = Math.max(1, Math.round(rect.width || window.innerWidth || 1280));
     canvasH = Math.max(1, Math.round(rect.height || window.innerHeight || 800));
-    canvasDpr = Math.min(1.5, window.devicePixelRatio || 1);
-    const nextW = Math.round(canvasW * canvasDpr);
-    const nextH = Math.round(canvasH * canvasDpr);
+    canvasDpr = 1;
+    const nextW = canvasW;
+    const nextH = canvasH;
     if (canvas.width !== nextW || canvas.height !== nextH) {
       canvas.width = nextW;
       canvas.height = nextH;
@@ -215,14 +208,69 @@
     } else if (mode === 'snow') {
       const d = 0.4 + Math.random() * 0.85;
       p.r = 1.4 + d * 2.6; p.vx = (Math.random() - 0.5) * 14; p.vy = 18 + d * 28; p.alpha = 0.30 + d * 0.42;
+    } else if (mode === 'mist') {
+      const band = idx % 3;
+      const yMin = band === 0 ? 0.04 : (band === 1 ? 0.34 : 0.66);
+      const yMax = band === 0 ? 0.28 : (band === 1 ? 0.62 : 0.90);
+      const scale = 0.72 + Math.random() * 0.78;
+      p.variant = idx % 3;
+      p.w = Math.round((p.variant === 1 ? 340 : (p.variant === 0 ? 280 : 240)) * scale);
+      p.h = Math.round((p.variant === 1 ? 112 : (p.variant === 0 ? 96 : 84)) * scale);
+      p.x = randomY ? (Math.random() * (w + p.w) - p.w * 0.8) : (-p.w - Math.random() * 140);
+      p.baseY = h * (yMin + Math.random() * (yMax - yMin)) - p.h * 0.5;
+      p.y = p.baseY;
+      p.vx = (11 + Math.random() * 17) * (band === 0 ? 1.12 : (band === 2 ? 0.85 : 1));
+      p.ampY = 4 + Math.random() * 8;
+      p.alpha = band === 1 ? (0.18 + Math.random() * 0.12) : (0.28 + Math.random() * 0.16);
     } else {
       p.r = 14 + Math.random() * 22; p.vx = -22 - Math.random() * 18; p.vy = 320 + Math.random() * 220; p.alpha = 0.24 + Math.random() * 0.44;
     }
   }
 
+  function ensureMistBitmaps() {
+    const key = `${themeColors.primary}|${themeColors.secondary}|${themeColors.isLight ? 'L' : 'D'}`;
+    if (mistCloudKey === key && mistCloudBitmaps.length === 3) return mistCloudBitmaps;
+    mistCloudKey = key;
+    const pRgb = hexToRgbCss(themeColors.primary, '251, 191, 36');
+    const sRgb = hexToRgbCss(themeColors.secondary, '56, 189, 248');
+    const baseRgb = themeColors.isLight ? '148, 163, 184' : '226, 232, 240';
+    const specs = [
+      { w: 280, h: 96, puffs: [[0.26, 0.56, 0.24, 0.40, baseRgb, 0.55], [0.48, 0.46, 0.30, 0.48, baseRgb, 0.68], [0.70, 0.54, 0.26, 0.42, pRgb, 0.44], [0.56, 0.62, 0.36, 0.34, sRgb, 0.28]] },
+      { w: 340, h: 112, puffs: [[0.20, 0.58, 0.22, 0.38, sRgb, 0.36], [0.40, 0.48, 0.28, 0.46, baseRgb, 0.64], [0.62, 0.44, 0.28, 0.48, baseRgb, 0.62], [0.80, 0.58, 0.22, 0.38, pRgb, 0.38], [0.50, 0.64, 0.42, 0.32, baseRgb, 0.46]] },
+      { w: 240, h: 84, puffs: [[0.30, 0.54, 0.28, 0.42, baseRgb, 0.58], [0.54, 0.46, 0.30, 0.46, sRgb, 0.42], [0.72, 0.56, 0.24, 0.38, baseRgb, 0.52]] }
+    ];
+    mistCloudBitmaps = specs.map((sp) => {
+      const c = document.createElement('canvas');
+      c.width = sp.w; c.height = sp.h;
+      const g = c.getContext('2d');
+      if (g) {
+        for (let k = 0; k < sp.puffs.length; k++) {
+          const [fx, fy, rx, ry, rgb, a] = sp.puffs[k];
+          g.save();
+          g.translate(sp.w * fx, sp.h * fy);
+          g.scale(1, ry / rx);
+          const rad = sp.w * rx;
+          const grad = g.createRadialGradient(0, 0, rad * 0.06, 0, 0, rad);
+          grad.addColorStop(0, `rgba(${rgb}, ${a})`);
+          grad.addColorStop(0.55, `rgba(${rgb}, ${(a * 0.42).toFixed(2)})`);
+          grad.addColorStop(1, `rgba(${rgb}, 0)`);
+          g.fillStyle = grad;
+          g.beginPath();
+          g.arc(0, 0, rad, 0, Math.PI * 2);
+          g.fill();
+          g.restore();
+        }
+      }
+      return c;
+    });
+    return mistCloudBitmaps;
+  }
+
   function rebuildParticles() {
     if (!CANVAS_MODES.has(activeMode)) { particles = []; return; }
-    const target = DENSITY_CAPS[activeDensity] || DENSITY_CAPS.medium;
+    const target = activeMode === 'mist'
+      ? (MIST_CAPS[activeDensity] || MIST_CAPS.medium)
+      : (DENSITY_CAPS[activeDensity] || DENSITY_CAPS.medium);
     particles = new Array(target);
     for (let i = 0; i < target; i++) {
       const p = {};
@@ -544,11 +592,7 @@
       clearCanvas();
       return;
     }
-    if (lastTs && ts - lastTs < FRAME_MS) {
-      rafId = requestAnimationFrame(stepFrame);
-      return;
-    }
-    const dt = lastTs ? Math.min(0.08, (ts - lastTs) / 1000) : 0.033;
+    const dt = lastTs ? Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000)) : 0.0167;
     lastTs = ts;
     const { ctx } = pair;
     ctx.setTransform(canvasDpr, 0, 0, canvasDpr, 0, 0);
@@ -674,6 +718,21 @@
           if (p.x < -10) p.x = canvasW + 10; else if (p.x > canvasW + 10) p.x = -10;
           ctx.globalAlpha = p.alpha; ctx.fillStyle = snowColor;
           ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+        } else if (activeMode === 'mist') {
+          const bmps = ensureMistBitmaps();
+          p.x += p.vx * dt;
+          p.y = p.baseY + Math.sin(p.phase * 0.42) * p.ampY;
+          if (p.x > canvasW + 48) seedParticle(p, 'mist', false, i, particles.length);
+          const fadeIn = Math.min(1, Math.max(0, (p.x + p.w) / (p.w * 0.85)));
+          const fadeOut = Math.min(1, Math.max(0, (canvasW + 48 - p.x) / (p.w * 0.85)));
+          const a = p.alpha * fadeIn * fadeOut;
+          if (a > 0.01) {
+            const bmp = bmps[p.variant % bmps.length];
+            if (bmp) {
+              ctx.globalAlpha = a;
+              ctx.drawImage(bmp, p.x, p.y, p.w, p.h);
+            }
+          }
         } else if (activeMode === 'cyber_rain') {
           p.x += p.vx * dt; p.y += p.vy * dt;
           if (p.y > canvasH + 24 || p.x < -20) { seedParticle(p, 'cyber_rain', false); p.x = Math.random() * (canvasW + 80); }
@@ -1109,29 +1168,20 @@
 
     let aurora = document.getElementById(AURORA_ID);
     if (mode === 'aurora') {
-      if (!aurora) {
-        aurora = document.createElement('div');
+      if (!aurora || aurora.tagName !== 'SPAN' || aurora.children.length < 3) {
+        if (aurora) aurora.remove();
+        aurora = document.createElement('span');
         aurora.id = AURORA_ID; aurora.setAttribute('aria-hidden', 'true');
         const bA = document.createElement('span'); bA.className = 'agy-aurora-band agy-aurora-a';
         const bB = document.createElement('span'); bB.className = 'agy-aurora-band agy-aurora-b';
-        aurora.appendChild(bA); aurora.appendChild(bB);
+        const bC = document.createElement('span'); bC.className = 'agy-aurora-band agy-aurora-c';
+        aurora.appendChild(bA); aurora.appendChild(bB); aurora.appendChild(bC);
       }
       if (aurora.parentNode !== host) host.appendChild(aurora);
     } else if (aurora) { aurora.remove(); }
 
-    let mist = document.getElementById(MIST_ID);
-    if (mode === 'mist') {
-      if (!mist || mist.children.length < 3) {
-        if (mist) mist.remove();
-        mist = document.createElement('div');
-        mist.id = MIST_ID; mist.setAttribute('aria-hidden', 'true');
-        const mA = document.createElement('span'); mA.className = 'agy-mist-bank agy-mist-a';
-        const mB = document.createElement('span'); mB.className = 'agy-mist-bank agy-mist-b';
-        const mC = document.createElement('span'); mC.className = 'agy-mist-bank agy-mist-c';
-        mist.appendChild(mA); mist.appendChild(mB); mist.appendChild(mC);
-      }
-      if (mist.parentNode !== host) host.appendChild(mist);
-    } else if (mist) { mist.remove(); }
+    const staleMist = document.getElementById(MIST_ID);
+    if (staleMist) staleMist.remove();
 
     const legacyCanvasEl = document.getElementById('agy-fx-canvas');
     if (legacyCanvasEl) legacyCanvasEl.remove();
@@ -1183,7 +1233,7 @@
       paused: isEffectivelyPaused(),
       hasCanvas: Boolean(document.getElementById(CANVAS_ID)),
       hasAurora: Boolean(document.getElementById(AURORA_ID)),
-      hasMist: Boolean(document.getElementById(MIST_ID)),
+      hasMist: activeMode === 'mist' && Boolean(document.getElementById(CANVAS_ID)),
       hasVideo: Boolean(document.getElementById(VIDEO_ID))
     };
   }
@@ -1194,6 +1244,7 @@
     if (ro) { try { ro.disconnect(); } catch (e) {} ro = null; }
     if (ac) { try { ac.abort(); } catch (e) {} ac = null; }
     particles = []; activeSparkCount = 0; activeRingCount = 0;
+    mistCloudKey = ''; mistCloudBitmaps = [];
     cachedCanvas = null; cachedCtx = null; lastStyleText = '';
     for (let i = 0; i < MAX_SPARKS; i++) sparkPool[i].active = false;
     for (let i = 0; i < MAX_RINGS; i++) ringPool[i].active = false;

@@ -14,7 +14,6 @@
   const POKE_MS = 2800;
   const DEFAULT_SIZE = 68;
   const MAX_EXTRA_SQUAD = 4;
-  const PATROL_FRAME_MS = 33;
   const LANE_FRONT_Y = 5;
   const LANE_BACK_Y = -4;
   const UNIT_SPEEDS = [42, 36, 48, 39, 45];
@@ -434,7 +433,10 @@
       .${UNIT_CLASS} .agy-pet-zzz span:nth-child(2) { font-size:11px; }
       .${UNIT_CLASS} .agy-pet-zzz span:nth-child(3) { font-size:13px; }
       .${UNIT_CLASS}[data-mode="sleeping"] .agy-pet-zzz { opacity:0.95; }
-      .${UNIT_CLASS} .agy-pet-work-fx { position:absolute; top:-14px; left:50%; transform:translate3d(-50%,0,0); display:flex; gap:3px; font-size:10px; line-height:1; color:var(--agy-pet-primary); pointer-events:none; opacity:0; transition:opacity 0.2s ease; will-change:transform,opacity; }
+      .${UNIT_CLASS} .agy-pet-work-fx { position:absolute; top:-15px; left:50%; transform:translate3d(-50%,0,0); display:flex; align-items:center; gap:3px; font-size:10px; line-height:1; color:var(--agy-pet-primary); pointer-events:none; opacity:0; transition:opacity 0.2s ease; z-index:2; }
+      .${UNIT_CLASS}[data-preset="gothic_imp"] .agy-pet-work-fx { top:-18px; }
+      .${UNIT_CLASS} .agy-pet-work-fx span { display:inline-block; will-change:transform,opacity; }
+      .${UNIT_CLASS} .agy-pet-work-fx span:nth-child(2) { font-size:11px; color:var(--agy-pet-secondary); }
       .${UNIT_CLASS}[data-mode="working"] .agy-pet-work-fx { opacity:1; }
 
       .${UNIT_CLASS} .agy-pet-body { transform-box:fill-box; transform-origin:50% 96%; }
@@ -476,8 +478,9 @@
 
         .${UNIT_CLASS}[data-mode="working"] .agy-pet-body { animation:agyPetWorkSquash 0.92s ease-in-out infinite; }
         .${UNIT_CLASS}[data-mode="working"] img.agy-pet-sprite { animation:agyPetWorkCast 0.85s ease-in-out infinite; }
-        .${UNIT_CLASS}[data-mode="working"] .agy-pet-work-fx { animation:agyPetWorkSparkle 1.4s ease-in-out infinite; }
-        .${UNIT_CLASS}[data-mode="working"] .agy-pet-work-fx span:nth-child(2) { font-size:11px; color:var(--agy-pet-secondary); }
+        .${UNIT_CLASS}[data-mode="working"] .agy-pet-work-fx span:nth-child(1) { animation:agyPetDot1 1.8s ease-in-out infinite; }
+        .${UNIT_CLASS}[data-mode="working"] .agy-pet-work-fx span:nth-child(2) { animation:agyPetDot2 1.8s ease-in-out infinite; }
+        .${UNIT_CLASS}[data-mode="working"] .agy-pet-work-fx span:nth-child(3) { animation:agyPetDot3 1.8s ease-in-out infinite; }
         .${UNIT_CLASS}[data-mode="working"] .agy-pet-paws { animation:agyPetPawsBob 0.46s ease-in-out infinite; }
         .${UNIT_CLASS}[data-mode="working"] .agy-pet-paw-l { animation:agyPetPawTapL 0.34s ease-in-out infinite; }
         .${UNIT_CLASS}[data-mode="working"] .agy-pet-paw-r { animation:agyPetPawTapR 0.34s ease-in-out infinite; }
@@ -523,9 +526,23 @@
         35%{transform:translate3d(0,-4px,0) rotate(3.5deg) scale(0.97,1.05);}
         68%{transform:translate3d(0,1px,0) rotate(-1.5deg) scale(1.04,0.96);}
       }
-      @keyframes agyPetWorkSparkle {
-        0%,100%{transform:translate3d(-50%,2px,0) scale(0.86);opacity:0.52;}
-        50%{transform:translate3d(-50%,-4px,0) scale(1.12);opacity:1;}
+      @keyframes agyPetDot1 {
+        0%,8%{opacity:0.14;transform:translate3d(0,1px,0) scale(0.75);}
+        16%{opacity:1;transform:translate3d(0,-2.5px,0) scale(1.12);}
+        24%,76%{opacity:0.92;transform:translate3d(0,-0.5px,0) scale(1);}
+        88%,100%{opacity:0.14;transform:translate3d(0,1px,0) scale(0.75);}
+      }
+      @keyframes agyPetDot2 {
+        0%,30%{opacity:0.14;transform:translate3d(0,1px,0) scale(0.75);}
+        38%{opacity:1;transform:translate3d(0,-3px,0) scale(1.16);}
+        46%,76%{opacity:0.94;transform:translate3d(0,-0.5px,0) scale(1);}
+        88%,100%{opacity:0.14;transform:translate3d(0,1px,0) scale(0.75);}
+      }
+      @keyframes agyPetDot3 {
+        0%,52%{opacity:0.14;transform:translate3d(0,1px,0) scale(0.75);}
+        60%{opacity:1;transform:translate3d(0,-2.5px,0) scale(1.12);}
+        68%,76%{opacity:0.92;transform:translate3d(0,-0.5px,0) scale(1);}
+        88%,100%{opacity:0.14;transform:translate3d(0,1px,0) scale(0.75);}
       }
       @keyframes agyPetPawsBob { 0%,100%{transform:translate3d(0,0,0);} 50%{transform:translate3d(0,-2px,0);} }
       @keyframes agyPetPawTapL { 0%,100%{transform:translate3d(0,0,0) rotate(0deg);} 50%{transform:translate3d(0,-3.5px,0) rotate(-10deg);} }
@@ -871,11 +888,7 @@
       patrolLastTs = 0;
       return;
     }
-    if (patrolLastTs && ts - patrolLastTs < PATROL_FRAME_MS) {
-      patrolRaf = requestAnimationFrame(stepPatrol);
-      return;
-    }
-    const dt = patrolLastTs ? Math.min(0.08, (ts - patrolLastTs) / 1000) : 0.033;
+    const dt = patrolLastTs ? Math.min(0.05, Math.max(0.001, (ts - patrolLastTs) / 1000)) : 0.0167;
     patrolLastTs = ts;
 
     const vw = window.innerWidth || 1280, vh = window.innerHeight || 800;
@@ -935,11 +948,12 @@
         setAttrIfChanged(u.el, 'walking', '1');
         applyFacing(u, walkDir);
         setAttrIfChanged(u.el, 'side', u.x < mid ? 'left' : 'right');
+        const rx = u.x.toFixed(1);
         const ly = Math.round(track.y + (u.laneOff || 0));
-        const key = `${Math.round(u.x)},${ly}`;
+        const key = `${rx},${ly}`;
         if (key !== u.lastPosKey) {
           u.lastPosKey = key;
-          u.el.style.transform = `translate3d(${Math.round(u.x)}px, ${ly}px, 0)`;
+          u.el.style.transform = `translate3d(${rx}px, ${ly}px, 0)`;
         }
       }
     }
@@ -979,11 +993,12 @@
         u.x = clamp(u.x, track.left, track.right);
         applyFacing(u, u.dir || (i % 2 === 0 ? 'left' : 'right'));
         setAttrIfChanged(u.el, 'side', u.x < mid ? 'left' : 'right');
+        const rx = u.x.toFixed(1);
         const ly = Math.round(track.y + (u.laneOff || 0));
-        const key = `${Math.round(u.x)},${ly}`;
+        const key = `${rx},${ly}`;
         if (key !== u.lastPosKey) {
           u.lastPosKey = key;
-          u.el.style.transform = `translate3d(${Math.round(u.x)}px, ${ly}px, 0)`;
+          u.el.style.transform = `translate3d(${rx}px, ${ly}px, 0)`;
         }
       }
       if (globalMode === 'working') resolveMinimumSpacing(track);

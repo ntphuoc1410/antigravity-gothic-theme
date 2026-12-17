@@ -1084,15 +1084,15 @@
   }
 
   const WALKER_PREWAKE_MARGIN = '1400px 0px';
-  const WALKER_FRAME_MS = 50; // ~20fps retro pixel-art tick — 0 CSS animations, 0 RecalcStyle
   const WALKER_RAIL_H = 26;
   const WALKER_SPRITE_SIZE = 22;
+  const WALKER_BITMAP_SIZE = 44; // 2x pre-baked crisp pixel-art bitmap (zero SVG re-rasterization per frame)
   const walkerSpriteCache = new Map();
   let walkerObservers = new Map();
+  let walkerResizeObserver = null;
   let cardObserverRoot = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
-  let walkerRailsMap = new Map(); // card -> { canvas, ctx, card, sig, walkers, visible, lastW, lastDpr }
+  let walkerRailsMap = new Map(); // card -> { canvas, ctx, card, sig, walkers, visible, cssW, lastW, lastDpr }
   let walkerRafId = 0;
-  let walkerLastDrawTs = 0;
   let walkerVisBound = false;
   let walkerStaticDrawn = false;
 
@@ -1110,14 +1110,43 @@
     return Boolean(shell && shell.dataset && shell.dataset.agyMotionPaused === '1');
   }
 
+  function bakeSpriteBitmaps(img) {
+    try {
+      const rCvs = document.createElement('canvas');
+      rCvs.width = WALKER_BITMAP_SIZE;
+      rCvs.height = WALKER_BITMAP_SIZE;
+      const rCtx = rCvs.getContext('2d');
+      if (rCtx) {
+        rCtx.imageSmoothingEnabled = false;
+        rCtx.drawImage(img, 0, 0, WALKER_BITMAP_SIZE, WALKER_BITMAP_SIZE);
+      }
+      const lCvs = document.createElement('canvas');
+      lCvs.width = WALKER_BITMAP_SIZE;
+      lCvs.height = WALKER_BITMAP_SIZE;
+      const lCtx = lCvs.getContext('2d');
+      if (lCtx) {
+        lCtx.imageSmoothingEnabled = false;
+        lCtx.translate(WALKER_BITMAP_SIZE, 0);
+        lCtx.scale(-1, 1);
+        lCtx.drawImage(img, 0, 0, WALKER_BITMAP_SIZE, WALKER_BITMAP_SIZE);
+      }
+      return { rightBmp: rCvs, leftBmp: lCvs };
+    } catch (e) {
+      return { rightBmp: img, leftBmp: img };
+    }
+  }
+
   function getWalkerSpriteImage(spriteKey) {
     if (walkerSpriteCache.has(spriteKey)) return walkerSpriteCache.get(spriteKey);
     const rawSvg = PIXEL_SPRITES[spriteKey] || PIXEL_SPRITES.px_crab;
-    const svgWithNs = rawSvg.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" ');
+    const svgWithNs = rawSvg.replace('<svg ', `<svg xmlns="http://www.w3.org/2000/svg" width="${WALKER_BITMAP_SIZE}" height="${WALKER_BITMAP_SIZE}" `);
     const img = new Image();
     img.decoding = 'async';
-    const entry = { img, loaded: false };
+    const entry = { img, rightBmp: null, leftBmp: null, loaded: false };
     img.onload = () => {
+      const baked = bakeSpriteBitmaps(img);
+      entry.rightBmp = baked.rightBmp;
+      entry.leftBmp = baked.leftBmp;
       entry.loaded = true;
       walkerStaticDrawn = false;
       ensureWalkerLoop();
@@ -1155,7 +1184,8 @@
   function drawWalkerRail(item, nowSec, reduced) {
     const { canvas, card, walkers } = item;
     if (!canvas || !canvas.isConnected || !card || !card.isConnected) return false;
-    const cssW = Math.max(40, (card.clientWidth || 320) - 28);
+    const cssW = item.cssW > 40 ? item.cssW : Math.max(40, (card.clientWidth || 320) - 28);
+    if (item.cssW <= 40) item.cssW = cssW;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const pxW = Math.round(cssW * dpr);
     const pxH = Math.round(WALKER_RAIL_H * dpr);
@@ -1188,21 +1218,15 @@
         y = (WALKER_RAIL_H - WALKER_SPRITE_SIZE) + stPose.bob;
         facingRight = stPose.facingRight;
       }
-      // Baked subtle ground shadow under pixel feet (replaces live CSS filter: drop-shadow)
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.40)';
+      // Subtle ground shadow under pixel feet
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
       ctx.beginPath();
-      ctx.ellipse(x + WALKER_SPRITE_SIZE * 0.5, WALKER_RAIL_H - 1.5, 6.5, 1.8, 0, 0, Math.PI * 2);
+      ctx.ellipse(x + WALKER_SPRITE_SIZE * 0.5, WALKER_RAIL_H - 1.5, 6.5, 1.7, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.save();
-      if (facingRight) {
-        ctx.drawImage(sp.img, Math.round(x), Math.round(y), WALKER_SPRITE_SIZE, WALKER_SPRITE_SIZE);
-      } else {
-        ctx.translate(Math.round(x) + WALKER_SPRITE_SIZE, Math.round(y));
-        ctx.scale(-1, 1);
-        ctx.drawImage(sp.img, 0, 0, WALKER_SPRITE_SIZE, WALKER_SPRITE_SIZE);
-      }
-      ctx.restore();
+      // Sub-pixel smooth blit of pre-baked left/right bitmap at native display refresh rate
+      const bmp = facingRight ? sp.rightBmp : sp.leftBmp;
+      ctx.drawImage(bmp, x, y, WALKER_SPRITE_SIZE, WALKER_SPRITE_SIZE);
     }
     return true;
   }
@@ -1211,7 +1235,6 @@
     walkerRafId = 0;
     if (walkerRailsMap.size === 0) return;
 
-    // Prune disconnected cards
     walkerRailsMap.forEach((item, card) => {
       if (!card.isConnected || !item.canvas.isConnected) walkerRailsMap.delete(card);
     });
@@ -1221,20 +1244,17 @@
     const paused = isMotionPausedWalkers();
     if (paused && walkerStaticDrawn) return;
 
-    if (!walkerLastDrawTs || (ts - walkerLastDrawTs) >= WALKER_FRAME_MS || reduced) {
-      walkerLastDrawTs = ts;
-      const nowSec = ts / 1000;
-      let anyVisible = false;
-      walkerRailsMap.forEach((item) => {
-        if (!item.visible) return;
-        anyVisible = true;
-        drawWalkerRail(item, nowSec, reduced);
-      });
-      if (!anyVisible) return;
-      if (reduced || paused) {
-        walkerStaticDrawn = true;
-        return;
-      }
+    const nowSec = ts / 1000;
+    let anyVisible = false;
+    walkerRailsMap.forEach((item) => {
+      if (!item.visible) return;
+      anyVisible = true;
+      drawWalkerRail(item, nowSec, reduced);
+    });
+    if (!anyVisible) return;
+    if (reduced || paused) {
+      walkerStaticDrawn = true;
+      return;
     }
 
     walkerRafId = requestAnimationFrame(stepWalkerLoop);
@@ -1246,7 +1266,6 @@
     let anyVisible = false;
     walkerRailsMap.forEach((item) => { if (item.visible) anyVisible = true; });
     if (!anyVisible) return;
-    walkerLastDrawTs = 0;
     walkerRafId = requestAnimationFrame(stepWalkerLoop);
   }
 
@@ -1329,11 +1348,14 @@
 
   function destroyAiWalkers() {
     if (walkerRafId) { cancelAnimationFrame(walkerRafId); walkerRafId = 0; }
-    walkerLastDrawTs = 0;
     walkerStaticDrawn = false;
     if (walkerVisBound && typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', onWalkerVisibilityChange);
       walkerVisBound = false;
+    }
+    if (walkerResizeObserver) {
+      try { walkerResizeObserver.disconnect(); } catch (e) {}
+      walkerResizeObserver = null;
     }
     walkerObservers.forEach((entry) => {
       try { entry.io.disconnect(); } catch (e) {}
@@ -1343,6 +1365,20 @@
     cardObserverRoot = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
     if (typeof document === 'undefined') return;
     document.querySelectorAll('.agy-ai-walker-rail').forEach((n) => n.remove());
+  }
+
+  function ensureWalkerResizeObserver() {
+    if (walkerResizeObserver || typeof ResizeObserver === 'undefined') return walkerResizeObserver;
+    walkerResizeObserver = new ResizeObserver((entries) => {
+      for (let i = 0; i < entries.length; i++) {
+        const card = entries[i].target;
+        const item = walkerRailsMap.get(card);
+        if (!item) continue;
+        const w = Math.max(40, Math.round((entries[i].contentRect ? entries[i].contentRect.width : (card.clientWidth || 320)) - 28));
+        if (w > 40) item.cssW = w;
+      }
+    });
+    return walkerResizeObserver;
   }
 
   function syncAiWalkers(st) {
@@ -1389,6 +1425,8 @@
       }
 
       card.appendChild(canvas);
+      const ro = ensureWalkerResizeObserver();
+      if (ro) { try { ro.observe(card); } catch (e) {} }
       walkerRailsMap.set(card, {
         canvas,
         ctx: null,
@@ -1396,6 +1434,7 @@
         sig,
         walkers,
         visible: true,
+        cssW: Math.max(40, (card.clientWidth || 320) - 28),
         lastW: 0,
         lastDpr: 0
       });
