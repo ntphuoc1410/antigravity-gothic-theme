@@ -10,9 +10,14 @@
 
   const AMBIENT_MODES = [
     'off', 'stardust', 'spirit_qi', 'fireflies', 'embers', 'meteors',
-    'sakura', 'snow', 'cyber_rain', 'aurora', 'mist'
+    'sakura', 'snow', 'cyber_rain', 'aurora', 'mist', 'clouds', 'spirit_butterflies', 'storm_rain', 'arcane_flames'
   ];
   const DENSITY_MODES = ['low', 'medium', 'high'];
+  const FLAME_PALETTES = [
+    { id: 'goblet_blue', swatch: 'linear-gradient(135deg,#bae6fd,#38bdf8 48%,#a855f7)' },
+    { id: 'gothic_amber', swatch: 'linear-gradient(135deg,#fef08a,#fb923c 50%,#e11d48)' },
+    { id: 'floo_emerald', swatch: 'linear-gradient(135deg,#d1fae5,#10b981 52%,#0f766e)' }
+  ];
   const AURA_STYLES = ['breath', 'arcane_orbit', 'spell_shimmer', 'runic_pulse', 'ember_forge'];
   const SPARK_STYLES = ['sparks', 'magic_stars', 'runes', 'embers', 'sakura_petals'];
   const ANIME_COMPANION_PRESETS = [
@@ -986,6 +991,26 @@
         </div>
       </div>
 
+      ${st.ambientFx === 'arcane_flames' ? `
+      <div style="border:1px solid ${c.accentBorder};background:${c.cardBg};border-radius:12px;padding:14px 18px;margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+        <div>
+          <div style="font-size:14px;font-weight:600;color:${c.heading};margin-bottom:2px;">${esc(t('fx.flamePaletteTitle'))}</div>
+          <div style="font-size:12px;color:${c.muted};">${esc(t('fx.flamePaletteDesc'))}</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          ${FLAME_PALETTES.map((pal) => {
+            const isSel = (st.flamePalette || 'goblet_blue') === pal.id;
+            return `
+              <button class="agy-flame-pal-btn agy-btn" type="button" data-flame-palette="${esc(pal.id)}" style="display:inline-flex;align-items:center;gap:7px;background:${isSel ? c.cardSelBg : c.btnBg};color:${isSel ? c.heading : c.text};border:${isSel ? c.cardSelBorder : '1px solid ' + c.border};font-weight:${isSel ? '600' : '500'};">
+                <span style="width:12px;height:12px;border-radius:999px;background:${pal.swatch};display:inline-block;flex-shrink:0;box-shadow:0 0 6px rgba(255,255,255,0.28);"></span>
+                <span>${esc(t(`fx.flamePalette.${pal.id}`))}</span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+      </div>
+      ` : ''}
+
       <div style="border:1px solid ${c.accentBorder};background:${c.cardBg};border-radius:12px;padding:14px 18px;margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
         <div>
           <div style="font-size:14px;font-weight:600;color:${c.heading};margin-bottom:2px;">${esc(t('fx.densityTitle'))}</div>
@@ -1917,6 +1942,14 @@
       btn.addEventListener('click', () => {
         const density = btn.dataset.density || 'medium';
         AGY.applyTheme({ ambientDensity: density });
+        render(false);
+      });
+    });
+
+    body.querySelectorAll('.agy-flame-pal-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const pal = btn.dataset.flamePalette || 'goblet_blue';
+        AGY.applyTheme({ flamePalette: pal, ambientFx: 'arcane_flames' });
         render(false);
       });
     });

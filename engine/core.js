@@ -53,6 +53,7 @@
   const STORAGE_SEND_BURST = 'agy_send_burst_v5';
   const STORAGE_CLICK_RIPPLE = 'agy_click_ripple_v5';
   const STORAGE_AI_DONE_PULSE = 'agy_ai_done_pulse_v5';
+  const STORAGE_FLAME_PALETTE = 'agy_flame_palette_v5';
 
   const ALL_STORAGE_KEYS = [
     STORAGE_THEME, STORAGE_BUBBLE, STORAGE_INPUT, STORAGE_DIMMING, STORAGE_WP_ENABLED,
@@ -68,14 +69,15 @@
     STORAGE_FRAME_MINI_PET, STORAGE_AI_FRAME_STYLE, STORAGE_AI_FRAME_COLOR, STORAGE_INPUT_FRAME_COLOR,
     STORAGE_COMPANION_SQUAD, STORAGE_AI_WALKERS_ENABLED, STORAGE_AI_WALKER_PACK, STORAGE_AI_WALKER_COUNT,
     STORAGE_COMPOSER_AURA_STYLE, STORAGE_TYPING_SPARK_STYLE, STORAGE_SEND_BURST,
-    STORAGE_CLICK_RIPPLE, STORAGE_AI_DONE_PULSE
+    STORAGE_CLICK_RIPPLE, STORAGE_AI_DONE_PULSE, STORAGE_FLAME_PALETTE
   ];
 
   const VALID_AMBIENT_FX = new Set([
     'off', 'stardust', 'spirit_qi', 'fireflies', 'embers', 'meteors',
-    'sakura', 'snow', 'cyber_rain', 'aurora', 'mist'
+    'sakura', 'snow', 'cyber_rain', 'aurora', 'mist', 'clouds', 'spirit_butterflies', 'storm_rain', 'arcane_flames'
   ]);
   const VALID_DENSITY = new Set(['low', 'medium', 'high']);
+  const VALID_FLAME_PALETTES = new Set(['goblet_blue', 'gothic_amber', 'floo_emerald']);
   const VALID_COMPANION_PRESET = new Set([
     'lumina_chibi', 'kitsune_miko', 'astral_neko',
     'gothic_tiger', 'gothic_dragon', 'gothic_imp', 'gothic_owl',
@@ -103,7 +105,7 @@
     'userFrameStyle', 'userFrameColor', 'dragonTint', 'dragonHue',
     'frameMiniPet', 'aiFrameStyle', 'aiFrameColor', 'inputFrameColor', 'companionSquad',
     'aiWalkersEnabled', 'aiWalkerPack', 'aiWalkerCount',
-    'composerAuraStyle', 'typingSparkStyle', 'sendBurst', 'clickRipple', 'aiDonePulse'
+    'composerAuraStyle', 'typingSparkStyle', 'sendBurst', 'clickRipple', 'aiDonePulse', 'flamePalette'
   ];
 
   const CHECK_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`;
@@ -371,6 +373,8 @@
     const ambientFx = VALID_AMBIENT_FX.has(rawFx) ? rawFx : 'off';
     const rawDensity = String(localStorage.getItem(STORAGE_AMBIENT_DENSITY) ?? init.ambientDensity ?? 'medium');
     const ambientDensity = VALID_DENSITY.has(rawDensity) ? rawDensity : 'medium';
+    const rawFlamePal = String(localStorage.getItem(STORAGE_FLAME_PALETTE) ?? init.flamePalette ?? 'goblet_blue');
+    const flamePalette = VALID_FLAME_PALETTES.has(rawFlamePal) ? rawFlamePal : 'goblet_blue';
     const composerAura = readBool(STORAGE_COMPOSER_AURA, init.composerAura, false);
     const typingSparks = readBool(STORAGE_TYPING_SPARKS, init.typingSparks, false);
 
@@ -431,7 +435,7 @@
       userFrameStyle, userFrameColor, dragonTint, dragonHue,
       frameMiniPet, aiFrameStyle, aiFrameColor, inputFrameColor, companionSquad,
       aiWalkersEnabled, aiWalkerPack, aiWalkerCount,
-      composerAuraStyle, typingSparkStyle, sendBurst, clickRipple, aiDonePulse
+      composerAuraStyle, typingSparkStyle, sendBurst, clickRipple, aiDonePulse, flamePalette
     });
     return cloneState(cachedState);
   }
@@ -453,6 +457,7 @@
     const customVideo = typeof raw.customVideo === 'string' ? raw.customVideo.trim() : '';
     const ambientFx = VALID_AMBIENT_FX.has(raw.ambientFx) ? raw.ambientFx : 'off';
     const ambientDensity = VALID_DENSITY.has(raw.ambientDensity) ? raw.ambientDensity : 'medium';
+    const flamePalette = VALID_FLAME_PALETTES.has(raw.flamePalette) ? raw.flamePalette : 'goblet_blue';
     const composerAura = Boolean(raw.composerAura);
     const typingSparks = Boolean(raw.typingSparks);
 
@@ -505,7 +510,7 @@
       userFrameStyle, userFrameColor, dragonTint, dragonHue,
       frameMiniPet, aiFrameStyle, aiFrameColor, inputFrameColor, companionSquad,
       aiWalkersEnabled, aiWalkerPack, aiWalkerCount,
-      composerAuraStyle, typingSparkStyle, sendBurst, clickRipple, aiDonePulse
+      composerAuraStyle, typingSparkStyle, sendBurst, clickRipple, aiDonePulse, flamePalette
     };
   }
 
@@ -741,6 +746,7 @@
       if (overrides.customVideo !== undefined) localStorage.setItem(STORAGE_CUSTOM_VIDEO, st.customVideo);
       if (overrides.ambientFx !== undefined) localStorage.setItem(STORAGE_AMBIENT_FX, st.ambientFx);
       if (overrides.ambientDensity !== undefined) localStorage.setItem(STORAGE_AMBIENT_DENSITY, st.ambientDensity);
+      if (overrides.flamePalette !== undefined) localStorage.setItem(STORAGE_FLAME_PALETTE, st.flamePalette);
       if (overrides.composerAura !== undefined) localStorage.setItem(STORAGE_COMPOSER_AURA, String(st.composerAura));
       if (overrides.typingSparks !== undefined) localStorage.setItem(STORAGE_TYPING_SPARKS, String(st.typingSparks));
       if (overrides.companionEnabled !== undefined) localStorage.setItem(STORAGE_COMPANION_ENABLED, String(st.companionEnabled));
@@ -814,6 +820,7 @@
       customVideo: '',
       ambientFx: 'off',
       ambientDensity: 'medium',
+      flamePalette: 'goblet_blue',
       composerAura: false,
       typingSparks: false,
       companionEnabled: false,
