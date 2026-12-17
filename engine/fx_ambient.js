@@ -26,6 +26,8 @@
 
   let ac = null, ro = null, rafId = 0, lastTs = 0, activeShell = null;
   let activeMode = 'off', activeDensity = 'medium', activeVideoName = '', activeVideoUrl = '';
+  let lastVideoFilter = '';
+  let videoWatchTimer = 0, lastVideoTime = -1, videoStallTicks = 0, videoRecoveryLevel = 0;
   let sparksEnabled = false, sparkStyle = 'magic_stars';
   let sendBurstEnabled = true, clickRippleEnabled = false, aiDonePulseEnabled = true;
   let lastSendBurstTs = 0, lastDonePulseTs = 0;
@@ -842,6 +844,124 @@
     btn.textContent = userPaused ? `▶ ${label}` : `❚❚ ${label}`;
   }
 
+  function stopVideoWatchdog() {
+    if (videoWatchTimer) { clearInterval(videoWatchTimer); videoWatchTimer = 0; }
+    lastVideoTime = -1;
+    videoStallTicks = 0;
+    videoRecoveryLevel = 0;
+  }
+
+  function createVideoNode(shell, url, filterCss) {
+    const video = document.createElement('video');
+    video.id = VIDEO_ID;
+    video.muted = true;
+    video.loop = true;
+    video.autoplay = true;
+    video.playsInline = true;
+    video.preload = 'auto';
+    video.setAttribute('playsinline', '');
+    video.setAttribute('muted', '');
+    video.setAttribute('autoplay', '');
+    if (filterCss) video.style.filter = filterCss;
+    const sigOpt = ac ? { signal: ac.signal } : undefined;
+    video.addEventListener('error', () => {
+      activeVideoName = ''; activeVideoUrl = '';
+      stopVideoWatchdog();
+      if (video && video.parentNode) video.remove();
+      updatePauseButton();
+    }, sigOpt);
+    video.addEventListener('playing', () => {
+      videoStallTicks = 0;
+      videoRecoveryLevel = 0;
+    }, sigOpt);
+    video.addEventListener('ended', () => {
+      if (!isEffectivelyPaused()) {
+        try { video.currentTime = 0; video.play().catch(() => {}); } catch (e) {}
+      }
+    }, sigOpt);
+    if (shell) shell.insertBefore(video, shell.firstChild);
+    video.src = url;
+    video.load();
+    return video;
+  }
+
+  function recoverStalledVideo(video) {
+    if (!video || !video.isConnected || isEffectivelyPaused() || !activeVideoUrl) return;
+    const level = videoRecoveryLevel;
+    videoRecoveryLevel = (level + 1) % 3;
+    try {
+      if (level === 0) {
+        const dur = Number.isFinite(video.duration) ? video.duration : 0;
+        const cur = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+        const nextT = dur > 0.2 ? ((cur + 0.05 >= dur - 0.05) ? 0.02 : cur + 0.05) : 0;
+        video.pause();
+        video.currentTime = nextT;
+        video.play().catch(() => {});
+      } else if (level === 1) {
+        const resumeT = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+        video.load();
+        if (resumeT > 0.05) {
+          video.addEventListener('loadeddata', () => {
+            if (!video.isConnected || isEffectivelyPaused()) return;
+            try { video.currentTime = resumeT; } catch (e) {}
+            video.play().catch(() => {});
+          }, { once: true });
+        }
+        video.play().catch(() => {});
+      } else {
+        const dimFilter = video.style.filter || lastVideoFilter || '';
+        const host = (activeShell && activeShell.isConnected) ? activeShell : document.querySelector('.agy-shell');
+        video.remove();
+        if (host) {
+          const fresh = createVideoNode(host, activeVideoUrl, dimFilter);
+          applyHoleToElements();
+          fresh.play().catch(() => {});
+        }
+      }
+    } catch (e) {}
+  }
+
+  function startVideoWatchdog() {
+    if (videoWatchTimer || isEffectivelyPaused() || !activeVideoUrl) return;
+    lastVideoTime = -1;
+    videoStallTicks = 0;
+    videoWatchTimer = setInterval(() => {
+      if (isEffectivelyPaused() || !activeVideoUrl) {
+        stopVideoWatchdog();
+        return;
+      }
+      const video = document.getElementById(VIDEO_ID);
+      if (!video) {
+        const host = (activeShell && activeShell.isConnected) ? activeShell : document.querySelector('.agy-shell');
+        if (host) {
+          const fresh = createVideoNode(host, activeVideoUrl, lastVideoFilter);
+          applyHoleToElements();
+          fresh.play().catch(() => {});
+        }
+        return;
+      }
+      if (video.ended) {
+        try { video.currentTime = 0; video.play().catch(() => {}); } catch (e) {}
+        return;
+      }
+      if (video.paused) {
+        try { video.play().catch(() => {}); } catch (e) {}
+        videoStallTicks++;
+        if (videoStallTicks >= 2) recoverStalledVideo(video);
+        return;
+      }
+      const cur = Number.isFinite(video.currentTime) ? video.currentTime : -1;
+      if (lastVideoTime >= 0 && Math.abs(cur - lastVideoTime) < 0.01) {
+        videoStallTicks++;
+        recoverStalledVideo(video);
+      } else {
+        videoStallTicks = 0;
+        videoRecoveryLevel = 0;
+      }
+      lastVideoTime = cur;
+    }, 2000);
+  }
+
   function syncPlaybackState() {
     const paused = isEffectivelyPaused();
     if (paused) stopRaf(); else ensureRafRunning();
@@ -858,8 +978,12 @@
       if (paused) mist.dataset.agyPaused = '1'; else delete mist.dataset.agyPaused;
     }
     const video = document.getElementById(VIDEO_ID);
-    if (video) {
-      try { if (paused) video.pause(); else video.play().catch(() => {}); } catch (e) {}
+    if (paused) {
+      stopVideoWatchdog();
+      if (video) { try { video.pause(); } catch (e) {} }
+    } else {
+      if (video) { try { video.play().catch(() => {}); } catch (e) {} }
+      startVideoWatchdog();
     }
     updatePauseButton();
   }
@@ -869,6 +993,7 @@
     ac = new AbortController();
     const sig = ac.signal;
     document.addEventListener('visibilitychange', syncPlaybackState, { signal: sig });
+    window.addEventListener('focus', syncPlaybackState, { signal: sig });
     document.addEventListener('keydown', spawnTypingSparks, { passive: true, signal: sig });
     document.addEventListener('click', onDocumentClick, { passive: true, signal: sig });
     document.addEventListener('pointerdown', onPointerDown, { passive: true, signal: sig });
@@ -888,25 +1013,23 @@
     const wantVideo = Boolean(st.customVideo && api && api.baseUrl && api.token);
     let video = document.getElementById(VIDEO_ID);
     if (!wantVideo) {
+      stopVideoWatchdog();
       if (video) video.remove();
-      activeVideoName = ''; activeVideoUrl = '';
+      activeVideoName = ''; activeVideoUrl = ''; lastVideoFilter = '';
       return;
     }
     const url = `${api.baseUrl}/media/${encodeURIComponent(st.customVideo)}?t=${encodeURIComponent(api.token)}`;
-    if (!video) {
-      video = document.createElement('video');
-      video.id = VIDEO_ID; video.muted = true; video.loop = true; video.playsInline = true; video.preload = 'auto';
-      video.setAttribute('playsinline', ''); video.setAttribute('muted', '');
-      video.addEventListener('error', () => {
-        activeVideoName = ''; activeVideoUrl = '';
-        if (video && video.parentNode) video.remove();
-        updatePauseButton();
-      }, ac ? { signal: ac.signal } : undefined);
-    }
-    if (video.parentNode !== shell) shell.insertBefore(video, shell.firstChild);
     const dim = Number.isFinite(Number(st.dimming)) ? Number(st.dimming) : 65;
-    video.style.filter = `brightness(${Math.max(0.24, Math.min(1, 1 - dim / 120)).toFixed(2)})`;
-    if (activeVideoUrl !== url) { activeVideoUrl = url; video.src = url; video.load(); }
+    const filterCss = `brightness(${Math.max(0.24, Math.min(1, 1 - dim / 120)).toFixed(2)})`;
+    lastVideoFilter = filterCss;
+    if (!video) {
+      activeVideoUrl = url;
+      video = createVideoNode(shell, url, filterCss);
+    } else {
+      if (video.parentNode !== shell) shell.insertBefore(video, shell.firstChild);
+      video.style.filter = filterCss;
+      if (activeVideoUrl !== url) { activeVideoUrl = url; video.src = url; video.load(); }
+    }
     activeVideoName = st.customVideo;
   }
 
@@ -1032,6 +1155,7 @@
   }
 
   function destroy() {
+    stopVideoWatchdog();
     stopRaf();
     if (ro) { try { ro.disconnect(); } catch (e) {} ro = null; }
     if (ac) { try { ac.abort(); } catch (e) {} ac = null; }
@@ -1039,7 +1163,7 @@
     cachedCanvas = null; cachedCtx = null; lastStyleText = '';
     for (let i = 0; i < MAX_SPARKS; i++) sparkPool[i].active = false;
     for (let i = 0; i < MAX_RINGS; i++) ringPool[i].active = false;
-    activeMode = 'off'; activeVideoName = ''; activeVideoUrl = '';
+    activeMode = 'off'; activeVideoName = ''; activeVideoUrl = ''; lastVideoFilter = '';
     sparksEnabled = false; sendBurstEnabled = true; clickRippleEnabled = false; aiDonePulseEnabled = true;
     if (activeShell && activeShell.dataset) delete activeShell.dataset.agyMotionPaused;
     activeShell = null;

@@ -391,6 +391,9 @@ function createMediaServer(mediaDir = MEDIA_DIR, options = {}) {
                                 if (!res.headersSent) res.writeHead(500);
                                 res.end();
                             });
+                            res.on('close', () => {
+                                if (!res.writableEnded) stream.destroy();
+                            });
                             stream.pipe(res);
                             return;
                         }
@@ -411,6 +414,9 @@ function createMediaServer(mediaDir = MEDIA_DIR, options = {}) {
                     stream.on('error', () => {
                         if (!res.headersSent) res.writeHead(500);
                         res.end();
+                    });
+                    res.on('close', () => {
+                        if (!res.writableEnded) stream.destroy();
                     });
                     stream.pipe(res);
                 });
