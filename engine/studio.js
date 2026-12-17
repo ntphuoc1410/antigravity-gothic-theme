@@ -1269,6 +1269,11 @@
     const safeUrl = AGY.safeCssUrl;
     const checkSvg = AGY.CHECK_SVG || '✓';
     const customSlots = st.companionCustom || { idle: '', working: '', done: '' };
+    const isEnabled = Boolean(st.companionEnabled);
+    const squad = Array.isArray(st.companionSquad)
+      ? st.companionSquad.filter((k) => k !== st.companionPreset)
+      : [];
+    const activeCount = isEnabled ? (1 + squad.length) : 0;
 
     return `
       <div style="border:1px solid ${c.accentBorder};background:${c.cardBg};border-radius:12px;padding:15px 18px;margin-bottom:16px;display:flex;flex-direction:column;gap:14px;">
@@ -1340,7 +1345,7 @@
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
             <div>
               <div style="font-size:13px;font-weight:600;color:${c.heading};">${esc(t('comp.squadTitle'))}</div>
-              <div style="font-size:11.5px;color:${c.muted};">${esc(t('comp.squadDesc', { count: (st.companionSquad || []).length }))}</div>
+              <div style="font-size:11.5px;color:${c.muted};">${esc(t('comp.squadDesc', { count: activeCount }))}</div>
             </div>
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
               <button id="agy-squad-gothic-btn" class="agy-btn" type="button" style="background:${c.primary};color:#090d16;border:1px solid transparent;font-weight:600;font-size:11.5px;">${esc(t('comp.squadAllGothic'))}</button>
@@ -1349,8 +1354,7 @@
           </div>
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
             ${[...ANIME_COMPANION_PRESETS, 'astro_cat', 'cyber_fox', 'cosmic_wisp'].map((sKey) => {
-              const squad = Array.isArray(st.companionSquad) ? st.companionSquad : [];
-              const inSquad = squad.includes(sKey);
+              const inSquad = isEnabled && (st.companionPreset === sKey || squad.includes(sKey));
               const thumbUrl = ANIME_COMPANION_PRESETS.includes(sKey) && typeof AGY.resolveAssetUrl === 'function'
                 ? AGY.resolveAssetUrl(`companions/${sKey}/idle.webp`)
                 : '';
@@ -2146,7 +2150,8 @@
       card.addEventListener('click', () => {
         const preset = card.dataset.preset || 'astro_cat';
         if (preset === 'builder') builderExpanded = true;
-        AGY.applyTheme({ companionPreset: preset });
+        const curSquad = Array.isArray(AGY.getState().companionSquad) ? AGY.getState().companionSquad : [];
+        AGY.applyTheme({ companionPreset: preset, companionSquad: curSquad.filter((k) => k !== preset) });
         render(false);
       });
     });
@@ -2155,12 +2160,28 @@
       btn.addEventListener('click', () => {
         const key = btn.dataset.squad;
         if (!key) return;
-        const cur = Array.isArray(AGY.getState().companionSquad) ? [...AGY.getState().companionSquad] : [];
-        const idx = cur.indexOf(key);
-        if (idx >= 0) cur.splice(idx, 1);
-        else if (cur.length < 4) cur.push(key);
-        else { cur.shift(); cur.push(key); }
-        AGY.applyTheme({ companionEnabled: true, companionSquad: cur });
+        const st = AGY.getState();
+        if (!st.companionEnabled) {
+          AGY.applyTheme({ companionEnabled: true, companionPreset: key, companionSquad: [] });
+          render(false);
+          return;
+        }
+        const curSquad = (Array.isArray(st.companionSquad) ? st.companionSquad : [])
+          .filter((k) => k !== st.companionPreset);
+        if (key === st.companionPreset) {
+          if (curSquad.length > 0) {
+            const nextLeader = curSquad.shift();
+            AGY.applyTheme({ companionPreset: nextLeader, companionSquad: curSquad });
+          } else {
+            AGY.applyTheme({ companionEnabled: false, companionSquad: [] });
+          }
+        } else {
+          const idx = curSquad.indexOf(key);
+          if (idx >= 0) curSquad.splice(idx, 1);
+          else if (curSquad.length < 4) curSquad.push(key);
+          else { curSquad.shift(); curSquad.push(key); }
+          AGY.applyTheme({ companionEnabled: true, companionSquad: curSquad });
+        }
         render(false);
       });
     });

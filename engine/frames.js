@@ -632,6 +632,12 @@
     const baseBg = mainTheme.aiCardBg || (isLight ? 'rgba(255, 255, 255, 0.88)' : 'rgba(9, 12, 26, 0.78)');
     const walkersOn = st.aiWalkersEnabled !== false;
     const terrainMt = walkersOn ? 28 : 18;
+    const hasAgentAvatar = (ctx && ctx.hasAgentAvatar !== undefined)
+      ? Boolean(ctx.hasAgentAvatar)
+      : (st.agentAvatar !== 'none' && Boolean(st.agentAvatar || mainTheme.agentAvatar));
+    const avSize = Math.min(52, Math.max(22, Number(st.avatarSize) || 32));
+    const avAgentSize = (ctx && Number.isFinite(ctx.avAgentSize)) ? ctx.avAgentSize : Math.max(22, avSize - 2);
+    const aiMinHeight = hasAgentAvatar ? Math.max(44, avAgentSize + 28) : 44;
 
     if (style === 'clean') return '';
 
@@ -643,14 +649,18 @@
         .agy-shell [data-testid="agent-response"] {
           position: relative !important;
           margin-top: ${terrainMt}px !important;
+          padding-top: 15px !important;
           background-color: ${baseBg} !important;
           border: 1.5px solid rgba(${aiRgb}, 0.42) !important;
           border-top: 2px solid ${topBorderColor} !important;
           border-radius: 12px !important;
           box-shadow: 0 6px 22px rgba(0, 0, 0, 0.38), inset 3px 0 0 -1px rgba(${aiRgb}, 0.24), inset -3px 0 0 -1px rgba(${aiRgb}, 0.24) !important;
           backdrop-filter: none !important;
-          min-height: 44px !important;
+          min-height: ${aiMinHeight}px !important;
         }
+        ${hasAgentAvatar ? `.agy-shell [data-testid="agent-response"]::before {
+          top: 15px !important;
+        }` : ''}
         .agy-shell [data-testid="agent-response"]::after {
           content: "";
           position: absolute;
@@ -682,7 +692,7 @@
           border-radius: 14px !important;
           box-shadow: 0 6px 20px rgba(0, 0, 0, 0.32), inset 0 0 18px rgba(${aiRgb}, 0.08) !important;
           backdrop-filter: none !important;
-          min-height: 44px !important;
+          min-height: ${aiMinHeight}px !important;
         }
       `;
     }
@@ -701,7 +711,7 @@
           border-radius: 12px !important;
           box-shadow: 0 6px 22px rgba(0, 0, 0, 0.38), inset 3px 0 0 -1px rgba(${aiRgb}, 0.24), inset -3px 0 0 -1px rgba(${aiRgb}, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
           backdrop-filter: none !important;
-          min-height: 44px !important;
+          min-height: ${aiMinHeight}px !important;
         }
       `;
     }
@@ -715,7 +725,7 @@
           border-radius: 12px !important;
           box-shadow: 0 4px 18px rgba(0, 0, 0, 0.34), inset 10px 0 22px -12px rgba(${aiRgb}, 0.42) !important;
           backdrop-filter: none !important;
-          min-height: 44px !important;
+          min-height: ${aiMinHeight}px !important;
         }
       `;
     }
@@ -735,7 +745,7 @@
         border-radius: 10px !important;
         box-shadow: 0 6px 20px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
         backdrop-filter: none !important;
-        min-height: 44px !important;
+        min-height: ${aiMinHeight}px !important;
       }
     `;
   }

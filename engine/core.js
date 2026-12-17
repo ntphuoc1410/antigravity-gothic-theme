@@ -125,12 +125,15 @@
     return /^#[0-9a-fA-F]{6}$/.test(s) ? s.toLowerCase() : 'theme';
   }
 
-  function sanitizeCompanionSquad(raw) {
+  function sanitizeCompanionSquad(raw, excludePreset) {
     if (!Array.isArray(raw)) return [];
+    const seen = new Set();
+    if (typeof excludePreset === 'string' && excludePreset) seen.add(excludePreset);
     const out = [];
     for (let i = 0; i < raw.length && out.length < 4; i++) {
       const s = typeof raw[i] === 'string' ? raw[i].trim() : '';
-      if (s && VALID_COMPANION_PRESET.has(s) && s !== 'builder' && s !== 'custom') {
+      if (s && VALID_COMPANION_PRESET.has(s) && s !== 'builder' && s !== 'custom' && !seen.has(s)) {
+        seen.add(s);
         out.push(s);
       }
     }
@@ -405,7 +408,7 @@
     const aiFrameStyle = VALID_AI_FRAMES.has(rawAiFrame) ? rawAiFrame : 'clean';
     const aiFrameColor = sanitizeFrameColor(localStorage.getItem(STORAGE_AI_FRAME_COLOR) ?? init.aiFrameColor ?? 'theme');
     const inputFrameColor = sanitizeFrameColor(localStorage.getItem(STORAGE_INPUT_FRAME_COLOR) ?? init.inputFrameColor ?? 'theme');
-    const companionSquad = sanitizeCompanionSquad(readJson(STORAGE_COMPANION_SQUAD, init.companionSquad));
+    const companionSquad = sanitizeCompanionSquad(readJson(STORAGE_COMPANION_SQUAD, init.companionSquad), companionPreset);
     const aiWalkersEnabled = readBool(STORAGE_AI_WALKERS_ENABLED, init.aiWalkersEnabled, true);
     const rawPack = String(localStorage.getItem(STORAGE_AI_WALKER_PACK) ?? init.aiWalkerPack ?? 'mixed_party');
     const aiWalkerPack = VALID_AI_WALKER_PACKS.has(rawPack) ? rawPack : 'mixed_party';
@@ -482,7 +485,7 @@
     const aiFrameStyle = VALID_AI_FRAMES.has(raw.aiFrameStyle) ? raw.aiFrameStyle : 'clean';
     const aiFrameColor = sanitizeFrameColor(raw.aiFrameColor);
     const inputFrameColor = sanitizeFrameColor(raw.inputFrameColor);
-    const companionSquad = sanitizeCompanionSquad(raw.companionSquad);
+    const companionSquad = sanitizeCompanionSquad(raw.companionSquad, companionPreset);
     const aiWalkersEnabled = raw.aiWalkersEnabled !== undefined ? Boolean(raw.aiWalkersEnabled) : true;
     const aiWalkerPack = VALID_AI_WALKER_PACKS.has(raw.aiWalkerPack) ? raw.aiWalkerPack : 'mixed_party';
     const aiWalkerCount = clampInt(raw.aiWalkerCount, 1, 5, 3);
@@ -766,7 +769,7 @@
       if (overrides.aiFrameStyle !== undefined) localStorage.setItem(STORAGE_AI_FRAME_STYLE, st.aiFrameStyle);
       if (overrides.aiFrameColor !== undefined) localStorage.setItem(STORAGE_AI_FRAME_COLOR, st.aiFrameColor);
       if (overrides.inputFrameColor !== undefined) localStorage.setItem(STORAGE_INPUT_FRAME_COLOR, st.inputFrameColor);
-      if (overrides.companionSquad !== undefined) localStorage.setItem(STORAGE_COMPANION_SQUAD, JSON.stringify(st.companionSquad));
+      if (overrides.companionSquad !== undefined || overrides.companionPreset !== undefined) localStorage.setItem(STORAGE_COMPANION_SQUAD, JSON.stringify(st.companionSquad));
       if (overrides.aiWalkersEnabled !== undefined) localStorage.setItem(STORAGE_AI_WALKERS_ENABLED, String(st.aiWalkersEnabled));
       if (overrides.aiWalkerPack !== undefined) localStorage.setItem(STORAGE_AI_WALKER_PACK, st.aiWalkerPack);
       if (overrides.aiWalkerCount !== undefined) localStorage.setItem(STORAGE_AI_WALKER_COUNT, String(st.aiWalkerCount));
@@ -1122,7 +1125,7 @@
       .agy-shell [data-testid="agent-response"] {
         position: relative !important;
         padding-left: ${avAgentSize + 22}px !important;
-        min-height: ${avAgentSize + 20}px !important;
+        min-height: ${avAgentSize + 28}px !important;
       }
       .agy-shell [data-testid="agent-response"]::before {
         content: "";
@@ -1709,7 +1712,7 @@
       ${bubbleStickerCss}
       ${inputStickerCss}
       ${(_AGY.mod.frames && typeof _AGY.mod.frames.buildFramesCss === 'function')
-        ? _AGY.mod.frames.buildFramesCss(st, mainTheme, bubbleTheme, { frameRadiusPx, innerRadiusPx, isLight })
+        ? _AGY.mod.frames.buildFramesCss(st, mainTheme, bubbleTheme, { frameRadiusPx, innerRadiusPx, isLight, hasAgentAvatar: Boolean(effectiveAgentAvatar), avAgentSize })
         : ''}
 
       @media (max-width: 640px) {

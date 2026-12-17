@@ -1104,13 +1104,27 @@
     closeBtn.textContent = '×';
     closeBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (unit.isLeader) {
+      if (typeof AGY.getState === 'function' && typeof AGY.applyTheme === 'function') {
+        const st = AGY.getState();
+        const curSquad = (Array.isArray(st.companionSquad) ? st.companionSquad : [])
+          .filter((k) => k !== st.companionPreset);
+        if (unit.isLeader) {
+          if (curSquad.length > 0) {
+            const nextLeader = curSquad.shift();
+            AGY.applyTheme({ companionPreset: nextLeader, companionSquad: curSquad });
+          } else {
+            AGY.applyTheme({ companionEnabled: false, companionSquad: [] });
+          }
+        } else {
+          const rmIdx = (unit.extraIndex >= 0 && curSquad[unit.extraIndex] === unit.preset)
+            ? unit.extraIndex
+            : curSquad.indexOf(unit.preset);
+          const next = rmIdx >= 0 ? curSquad.filter((_, idx) => idx !== rmIdx) : curSquad;
+          AGY.applyTheme({ companionSquad: next });
+        }
+      } else if (unit.isLeader) {
         if (typeof AGY.applyTheme === 'function') AGY.applyTheme({ companionEnabled: false });
         else destroy();
-      } else if (typeof AGY.getState === 'function' && typeof AGY.applyTheme === 'function') {
-        const cur = AGY.getState().companionSquad || [];
-        const next = cur.filter((_, idx) => idx !== unit.extraIndex);
-        AGY.applyTheme({ companionSquad: next });
       }
     }, { signal: sig });
 
@@ -1216,13 +1230,30 @@
     const sameAll = sameLen && squadUnits.every((u, i) => u.preset === desiredPresets[i]);
     if (sameAll) return;
 
-    const oldPositions = squadUnits.map((u) => ({ x: u.x, targetX: u.targetX, dir: u.dir }));
+    const prevByPreset = new Map();
+    for (let i = 0; i < squadUnits.length; i++) {
+      const u = squadUnits[i];
+      if (!u) continue;
+      let bucket = prevByPreset.get(u.preset);
+      if (!bucket) { bucket = []; prevByPreset.set(u.preset, bucket); }
+      bucket.push({
+        x: u.x,
+        targetX: u.targetX,
+        dir: u.dir,
+        anchorX: u.anchorX,
+        anchorY: u.anchorY,
+        freeY: u.freeY,
+        pauseUntil: u.pauseUntil,
+        asleep: u.asleep
+      });
+    }
     removeAllUnitNodes();
     ensureSharedListeners();
 
     const now = typeof performance !== 'undefined' ? performance.now() : 0;
     for (let i = 0; i < desiredPresets.length; i++) {
-      const prev = oldPositions[i] || null;
+      const bucket = prevByPreset.get(desiredPresets[i]);
+      const prev = bucket && bucket.length > 0 ? bucket.shift() : null;
       const unit = {
         id: i === 0 ? ROOT_ID : `agy-companion-extra-${i}`,
         isLeader: i === 0,
@@ -1230,20 +1261,20 @@
         preset: desiredPresets[i],
         el: null,
         x: prev && Number.isFinite(prev.x) ? prev.x : null,
-        anchorX: null,
-        anchorY: null,
-        freeY: null,
+        anchorX: prev && Number.isFinite(prev.anchorX) ? prev.anchorX : null,
+        anchorY: prev && Number.isFinite(prev.anchorY) ? prev.anchorY : null,
+        freeY: prev && Number.isFinite(prev.freeY) ? prev.freeY : null,
         targetX: prev && Number.isFinite(prev.targetX) ? prev.targetX : null,
         dir: prev && prev.dir ? prev.dir : (i % 2 === 0 ? 'left' : 'right'),
         walking: false,
-        pauseUntil: i === 0 ? 0 : now + i * 350,
+        pauseUntil: prev && Number.isFinite(prev.pauseUntil) ? prev.pauseUntil : (i === 0 ? 0 : now + i * 350),
         speed: UNIT_SPEEDS[i % UNIT_SPEEDS.length],
         hoverPaused: false,
         lane: i % 2,
         laneOff: 0,
         laneTarget: 0,
         justDragged: false,
-        asleep: globalMode === 'sleeping',
+        asleep: prev && typeof prev.asleep === 'boolean' ? prev.asleep : (globalMode === 'sleeping'),
         pokeLock: false,
         pokeTimer: 0,
         bubbleTimer: 0,
@@ -1331,9 +1362,15 @@
       : (s.companionChar && typeof s.companionChar === 'object' ? s.companionChar : null);
 
     const rawSquad = Array.isArray(s.companionSquad) ? s.companionSquad : [];
-    squadList = rawSquad
-      .filter((k) => typeof k === 'string' && VALID_PRESETS.has(k))
-      .slice(0, MAX_EXTRA_SQUAD);
+    const seenPresets = new Set([preset]);
+    squadList = [];
+    for (let i = 0; i < rawSquad.length && squadList.length < MAX_EXTRA_SQUAD; i++) {
+      const k = rawSquad[i];
+      if (typeof k === 'string' && VALID_PRESETS.has(k) && !seenPresets.has(k)) {
+        seenPresets.add(k);
+        squadList.push(k);
+      }
+    }
     const desired = [preset, ...squadList];
 
     ensureStyle(theme);
